@@ -297,6 +297,49 @@ func (r *chatRepository) ListChatMembers(ctx context.Context, chatID string) ([]
 	return members, nil
 }
 
+// CanAccessChat applies the same visibility rules as ListSessionChats: chat
+// members, plus active players of any session in the campaign for general chats
+// that belong to the campaign or are attached to it. Keep the two in sync.
+func (r *chatRepository) CanAccessChat(ctx context.Context, chatID, userID string) (bool, error) {
+	query, args, err := r.psql.
+		Select("c.id").
+		From("chats c").
+		Where(sq.Eq{"c.id": chatID}).
+		Where(sq.Or{
+			sq.Expr("EXISTS (SELECT 1 FROM chat_members cm WHERE cm.chat_id = c.id AND cm.user_id = ?)", userID),
+			sq.And{
+				sq.Eq{"c.kind": dtos.ChatGeneralKind},
+				sq.Expr(`EXISTS (
+					SELECT 1
+					FROM campaign_sessions cs
+					JOIN session_players sp ON sp.session_id = cs.session_id
+					WHERE sp.player_id = ?
+					  AND sp.status = ?
+					  AND (
+						cs.campaign_id = c.campaign_id
+						OR EXISTS (
+							SELECT 1 FROM campaign_chat_attachments cca
+							WHERE cca.campaign_id = cs.campaign_id AND cca.chat_id = c.id
+						)
+					  )
+				)`, userID, dtos.PlayerActive),
+			},
+		}).
+		ToSql()
+	if err != nil {
+		return false, fmt.Errorf("build chat access query: %w", err)
+	}
+
+	var id string
+	if err := execFromCtx(ctx, r.db).QueryRow(ctx, query, args...).Scan(&id); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, nil
+		}
+		return false, fmt.Errorf("query chat access: %w", err)
+	}
+	return true, nil
+}
+
 func (r *chatRepository) GetSendPermission(ctx context.Context, chatID, userID string) (bool, error) {
 	query, args, err := r.psql.
 		Select("COALESCE(crp.can_send_messages, cm.role = 'owner')").
@@ -512,7 +555,7 @@ func (r *chatRepository) ListMessages(ctx context.Context, p *ListMessagesParams
 		payload := dtos.MessagePayload{
 			ID:               s.id,
 			SenderID:         s.senderID,
-			Body:          s.body,
+			Body:          	  s.body,
 			Attachments:      attByMsg[s.id],
 			MentionedUserIDs: mentionsByMsg[s.id],
 			CreatedAt:        s.createdAt,

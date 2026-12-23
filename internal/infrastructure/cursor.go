@@ -70,7 +70,7 @@ func applyCursor(q sq.SelectBuilder, c *sessionCursor, sortKey dtos.SessionListS
 		}
 		return q.Where(fmt.Sprintf("(%s, s.id) %s (?, ?)", sortCol, op), *c.Title, c.ID), nil
 	case dtos.SortSessionSystem: {
-		if c.System == nil {
+		if c.System == nil || c.SystemIsCur == nil {
 			return q, cursor.ErrInvalidCursor
 		}
 		return q.Where(fmt.Sprintf("(%s, s.id) %s (?, ?, ?)", sortCol, op), *c.SystemIsCur, *c.System, c.ID), nil

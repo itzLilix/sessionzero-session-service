@@ -56,7 +56,22 @@ const (
 	maxMessagesLimit     = 100
 )
 
-func (uc *chatUsecase) CanAccessChat(ctx context.Context, chatID string, v *entities.Viewer) (bool, error) {return true, nil}
+// CanAccessChat reports whether the viewer may read the chat and receive its
+// live events. A malformed chat id is a plain denial, not an error.
+func (uc *chatUsecase) CanAccessChat(ctx context.Context, chatID string, v *entities.Viewer) (bool, error) {
+	if !v.IsAuthenticated() {
+		return false, nil
+	}
+	if _, err := uuid.Parse(chatID); err != nil {
+		return false, nil
+	}
+
+	allowed, err := uc.chatRepo.CanAccessChat(ctx, chatID, v.UserID)
+	if err != nil {
+		return false, mapRepoErr("check chat access", err)
+	}
+	return allowed, nil
+}
 
 func (uc *chatUsecase) ListForSession(ctx context.Context, sessionID string, v *entities.Viewer) ([]dtos.ChatSummary, error) {
 	if !v.IsAuthenticated() {

@@ -1,0 +1,65 @@
+package usecase
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/itzLilix/questboard-session-service/internal/entities"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const testChatID = "3f2b8c1e-5d4a-4c7b-9e21-0a1b2c3d4e5f"
+
+func newChatUC(t *testing.T) (*chatUsecase, *MockChatRepository) {
+	repo := NewMockChatRepository(t)
+	return NewChatUsecase(repo, NewMockSessionRepository(t)), repo
+}
+
+func TestCanAccessChat_FollowsRepository(t *testing.T) {
+	for _, want := range []bool{true, false} {
+		uc, repo := newChatUC(t)
+		repo.EXPECT().CanAccessChat(context.Background(), testChatID, "u1").Return(want, nil)
+
+		got, err := uc.CanAccessChat(context.Background(), testChatID, &entities.Viewer{UserID: "u1"})
+		require.NoError(t, err)
+		assert.Equal(t, want, got)
+	}
+}
+
+// The strict mock fails the test if the repository is reached.
+func TestCanAccessChat_DeniesWithoutQuery(t *testing.T) {
+	uc, _ := newChatUC(t)
+
+	got, err := uc.CanAccessChat(context.Background(), testChatID, nil)
+	require.NoError(t, err)
+	assert.False(t, got, "anonymous viewer")
+
+	got, err = uc.CanAccessChat(context.Background(), "not-a-uuid", &entities.Viewer{UserID: "u1"})
+	require.NoError(t, err)
+	assert.False(t, got, "malformed chat id")
+}
+
+func TestCanAccessChat_RepoErrorDenies(t *testing.T) {
+	uc, repo := newChatUC(t)
+	repo.EXPECT().CanAccessChat(context.Background(), testChatID, "u1").Return(false, errors.New("db down"))
+
+	got, err := uc.CanAccessChat(context.Background(), testChatID, &entities.Viewer{UserID: "u1"})
+	assert.ErrorIs(t, err, ErrInternal)
+	assert.False(t, got)
+}
+
+func TestChatReads_ForbiddenForOutsider(t *testing.T) {
+	ctx := context.Background()
+	v := &entities.Viewer{UserID: "outsider"}
+	uc, repo := newChatUC(t)
+	repo.EXPECT().CanAccessChat(ctx, testChatID, "outsider").Return(false, nil)
+
+	_, err := uc.ListMessages(ctx, &ListMessagesInput{ChatID: testChatID}, v)
+	assert.ErrorIs(t, err, ErrForbidden)
+	_, err = uc.GetMessageById(ctx, testChatID, "m1", v)
+	assert.ErrorIs(t, err, ErrForbidden)
+	_, err = uc.ListPinned(ctx, testChatID, v)
+	assert.ErrorIs(t, err, ErrForbidden)
+}

@@ -52,6 +52,7 @@ func main() {
 		AllowHeaders:     []string{"Content-Type"},
 	}))
 	app.Use(middleware.Logger(log.Logger))
+	app.Use(middleware.Recover(log.Logger))
 
 	app.Get("/uploads/*", static.New(cfg.UploadDir))
 	if cfg.Env != config.ProdEnv {
