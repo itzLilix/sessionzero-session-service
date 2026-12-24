@@ -79,7 +79,7 @@ func main() {
 	sessionRepo := infrastructure.NewSessionRepository(conn, psql)
 	campaignRepo := infrastructure.NewCampaignRepository(conn, psql)
 	chatRepo := infrastructure.NewChatRepository(conn, psql)
-	profileClient := infrastructure.NewHTTPProfileClient(cfg.ProfileServiceURL, cfg.InternalToken)
+	profileClient := infrastructure.NewHTTPProfileClient(cfg.ProfileServiceURL, cfg.InternalToken, cfg.ProfileServiceTimeout)
 	txManager := infrastructure.NewTxManager(conn)
 
 	gameSystemsUsecase := usecase.NewGameSystemsUsecase(gameSystemsRepo)
@@ -111,7 +111,7 @@ func main() {
 	<-ctx.Done()
 
 	log.Info().Msg("shutdown signal received, draining connections")
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 	defer cancel()
 	if err := app.ShutdownWithContext(shutdownCtx); err != nil {
 		log.Error().Err(err).Msg("graceful shutdown failed")

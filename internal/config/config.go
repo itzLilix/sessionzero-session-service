@@ -3,26 +3,30 @@ package config
 import (
 	"os"
 	"strconv"
+	"time"
 )
 
 type Config struct {
-	ServerPort        string
-	DatabaseURL       string
-	MigrateURL        string
-	MinPoolSize       int64
-	MaxPoolSize       int64
-	JWTSecret         string
-	UploadDir         string
-	PublicBaseURL     string
-	MaxUploadSize     int64
-	ProfileServiceURL string
-	InternalToken string
-	Env Environment
+	ServerPort            string
+	DatabaseURL           string
+	MigrateURL            string
+	MinPoolSize           int64
+	MaxPoolSize           int64
+	JWTSecret             string
+	UploadDir             string
+	PublicBaseURL         string
+	MaxUploadSize         int64
+	ProfileServiceURL     string
+	ProfileServiceTimeout time.Duration
+	ShutdownTimeout       time.Duration
+	InternalToken         string
+	Env                   Environment
 }
 
 type Environment string
+
 var (
-	DevEnv  Environment = "dev"	
+	DevEnv  Environment = "dev"
 	ProdEnv Environment = "prod"
 )
 
@@ -38,18 +42,20 @@ func Load() *Config {
 	}
 
 	return &Config{
-		ServerPort:    getEnv("SERVER_PORT", "3001"),
-		DatabaseURL:   getEnv("POSTGRES_URL", ""),
-		MigrateURL:    getEnv("MIGRATE_URL", ""),
-		MinPoolSize:   getEnvInt64("MIN_POOL_SIZE", 5),
-		MaxPoolSize:   getEnvInt64("MAX_POOL_SIZE", 25),
-		JWTSecret:     JWTSecret,
-		UploadDir:         getEnv("UPLOAD_DIR", "./uploads"),
-		PublicBaseURL:     getEnv("PUBLIC_BASE_URL", "http://localhost:3001"),
-		MaxUploadSize:     getEnvInt64("MAX_UPLOAD_SIZE", 5*1024*1024),
-		ProfileServiceURL: getEnv("PROFILE_SERVICE_URL", "http://localhost:3000/v1"),
-		InternalToken: internalToken,
-		Env: DevEnv,
+		ServerPort:            getEnv("SERVER_PORT", "3001"),
+		DatabaseURL:           getEnv("POSTGRES_URL", ""),
+		MigrateURL:            getEnv("MIGRATE_URL", ""),
+		MinPoolSize:           getEnvInt64("MIN_POOL_SIZE", 5),
+		MaxPoolSize:           getEnvInt64("MAX_POOL_SIZE", 25),
+		JWTSecret:             JWTSecret,
+		UploadDir:             getEnv("UPLOAD_DIR", "./uploads"),
+		PublicBaseURL:         getEnv("PUBLIC_BASE_URL", "http://localhost:3001"),
+		MaxUploadSize:         getEnvInt64("MAX_UPLOAD_SIZE", 5*1024*1024),
+		ProfileServiceURL:     getEnv("PROFILE_SERVICE_URL", "http://localhost:3000/v1"),
+		ProfileServiceTimeout: getEnvDuration("PROFILE_SERVICE_TIMEOUT", 3*time.Second),
+		ShutdownTimeout:       getEnvDuration("SHUTDOWN_TIMEOUT", 10*time.Second),
+		InternalToken:         internalToken,
+		Env:                   DevEnv,
 	}
 }
 
@@ -58,6 +64,15 @@ func getEnv(key, defaultValue string) string {
 		return value
 	}
 	return defaultValue
+}
+
+// getEnvDuration reads values like "30s", "15m" or "720h".
+func getEnvDuration(key string, defaultValue time.Duration) time.Duration {
+	parsed, err := time.ParseDuration(os.Getenv(key))
+	if err != nil || parsed <= 0 {
+		return defaultValue
+	}
+	return parsed
 }
 
 func getEnvInt64(key string, defaultValue int64) int64 {

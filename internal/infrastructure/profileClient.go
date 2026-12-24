@@ -15,7 +15,6 @@ import (
 
 const (
 	profileBatchCap     = 100
-	profileHTTPTimeout  = 3 * time.Second
 	internalTokenHeader = "X-Internal-Token"
 )
 
@@ -25,10 +24,10 @@ type HTTPProfileClient struct {
 	internalToken string
 }
 
-func NewHTTPProfileClient(baseURL, token string) *HTTPProfileClient {
+func NewHTTPProfileClient(baseURL, token string, timeout time.Duration) *HTTPProfileClient {
 	return &HTTPProfileClient{
 		baseURL: strings.TrimRight(baseURL, "/"),
-		client:  &http.Client{Timeout: profileHTTPTimeout},
+		client:  &http.Client{Timeout: timeout},
 		internalToken: token,
 	}
 }
