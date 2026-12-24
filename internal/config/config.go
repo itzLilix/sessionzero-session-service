@@ -16,6 +16,7 @@ type Config struct {
 	UploadDir             string
 	PublicBaseURL         string
 	MaxUploadSize         int64
+	MaxFileSize           int64
 	ProfileServiceURL     string
 	ProfileServiceTimeout time.Duration
 	ShutdownTimeout       time.Duration
@@ -51,6 +52,7 @@ func Load() *Config {
 		UploadDir:             getEnv("UPLOAD_DIR", "./uploads"),
 		PublicBaseURL:         getEnv("PUBLIC_BASE_URL", "http://localhost:3001"),
 		MaxUploadSize:         getEnvInt64("MAX_UPLOAD_SIZE", 5*1024*1024),
+		MaxFileSize:           getEnvInt64("MAX_FILE_SIZE", 100*1024*1024),
 		ProfileServiceURL:     getEnv("PROFILE_SERVICE_URL", "http://localhost:3000/v1"),
 		ProfileServiceTimeout: getEnvDuration("PROFILE_SERVICE_TIMEOUT", 3*time.Second),
 		ShutdownTimeout:       getEnvDuration("SHUTDOWN_TIMEOUT", 10*time.Second),

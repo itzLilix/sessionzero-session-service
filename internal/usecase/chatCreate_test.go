@@ -30,7 +30,7 @@ func newCreateChatUC(t *testing.T, roomUsers ...string) (*chatUsecase, *MockChat
 		repo.EXPECT().LockSession(mock.Anything, chatSession).Return(nil)
 		repo.EXPECT().ListRoomUsers(mock.Anything, chatSession).Return(roomUsers, nil)
 	}
-	return NewChatUsecase(repo, NewMockSessionRepository(t), NewMockProfileClient(t), uploads, tx), repo, uploads, tx
+	return NewChatUsecase(repo, NewMockSessionRepository(t), NewMockProfileClient(t), uploads, NewMockFileStorage(t), tx), repo, uploads, tx
 }
 
 func groupInput(memberIDs ...string) CreateChatInput {

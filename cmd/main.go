@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -46,10 +47,13 @@ func main() {
 	cfg := config.Load()
 	psql := sq.StatementBuilder.PlaceholderFormat(sq.Dollar)
 
+	bodyLimit := int(cfg.MaxUploadSize) + 1024*1024
 	app := fiber.New(fiber.Config{
 		// Fiber's 4 MB default is below MaxUploadSize; the extra megabyte leaves
 		// room for the multipart envelope.
-		BodyLimit: int(cfg.MaxUploadSize) + 1024*1024,
+		BodyLimit: bodyLimit,
+		// Lets chat files go straight to disk instead of memory.
+		StreamRequestBody: true,
 	})
 	app.Use(cors.New(cors.Config{
 		AllowOrigins:     []string{"http://localhost:5173"},
@@ -58,8 +62,11 @@ func main() {
 	}))
 	app.Use(middleware.Logger(log.Logger))
 	app.Use(middleware.Recover(log.Logger))
+	app.Use(middleware.BodyLimit(bodyLimit, handlers.IsFileUpload))
 
-	app.Get("/uploads/*", static.New(cfg.UploadDir))
+	// Only the pictures are public. Next to them are the attachments, which are
+	// served by the chat handler to those who can read the chat.
+	app.Get("/uploads/chats/*", static.New(filepath.Join(cfg.UploadDir, "chats")))
 	if cfg.Env != config.ProdEnv {
    		app.Get("/swagger/*", swaggo.HandlerDefault)
 	}
@@ -86,13 +93,14 @@ func main() {
 	chatRepo := infrastructure.NewChatRepository(conn, psql)
 	profileClient := infrastructure.NewHTTPProfileClient(cfg.ProfileServiceURL, cfg.InternalToken, cfg.ProfileServiceTimeout)
 	imageUploader := images.NewLocalImageUploader(cfg.UploadDir, cfg.PublicBaseURL, cfg.MaxUploadSize)
+	fileStorage := infrastructure.NewLocalFileStorage(filepath.Join(cfg.UploadDir, "attachments"), cfg.MaxFileSize)
 	txManager := infrastructure.NewTxManager(conn)
 
 	gameSystemsUsecase := usecase.NewGameSystemsUsecase(gameSystemsRepo)
 	sessionUsecase := usecase.NewSessionUsecase(sessionRepo, campaignRepo, chatRepo, profileClient, profileClient, txManager)
 	campaignUsecase := usecase.NewCampaignUsecase(campaignRepo, sessionRepo, chatRepo, txManager)
 	characterUsecase := usecase.NewCharacterUsecase()
-	chatUsecase := usecase.NewChatUsecase(chatRepo, sessionRepo, profileClient, imageUploader, txManager)
+	chatUsecase := usecase.NewChatUsecase(chatRepo, sessionRepo, profileClient, imageUploader, fileStorage, txManager)
 
 	v1 := app.Group("/v1")
 

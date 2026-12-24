@@ -80,6 +80,9 @@ type ChatUsecase interface {
 	ListMessages(ctx context.Context, in *uc.ListMessagesInput, v *entities.Viewer) (*dtos.MessagePage, error)
 	GetMessageById(ctx context.Context, chatID, messageId string, v *entities.Viewer) (*dtos.MessagePayload, error)
 	SendMessage(ctx context.Context, in uc.SendMessageInput, v *entities.Viewer) (*dtos.MessagePayload, error)
+	UploadFile(ctx context.Context, in uc.UploadChatFileInput, v *entities.Viewer) (*dtos.Attachment, error)
+	OpenFile(ctx context.Context, chatID, fileID string, v *entities.Viewer) (*uc.ChatFile, error)
+	DiscardFile(ctx context.Context, chatID, fileID string, v *entities.Viewer) error
 	EditMessage(ctx context.Context, in uc.EditMessageInput, v *entities.Viewer) (*dtos.MessagePayload, error)
 	ListPinned(ctx context.Context, chatID string, v *entities.Viewer) ([]dtos.PinPayload, error)
 	SetPinned(ctx context.Context, chatID, messageID string, pinned bool, v *entities.Viewer) (*dtos.PinPayload, error)

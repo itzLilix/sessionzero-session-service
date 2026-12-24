@@ -40,6 +40,10 @@ func (h *chatHandler) RegisterRoutes(app fiber.Router) {
     chats.Patch("/:chatId/messages/:messageId", h.editMessage)
     chats.Delete("/:chatId/messages/:messageId", h.deleteMessage)
 
+	chats.Post("/:chatId/files", h.uploadFile)
+	chats.Get("/:chatId/files/:fileId", h.getFile)
+	chats.Delete("/:chatId/files/:fileId", h.discardFile)
+
     chats.Get("/:chatId/members", h.listMembers)
     chats.Post("/:chatId/members", h.addMembers)
     chats.Delete("/:chatId/members/:userId", h.removeMember)
@@ -66,7 +70,7 @@ type UpdateChatRequest struct {
 type SendMessageRequest struct {
 	Body          string   `json:"body"`
 	ReplyToID     *string  `json:"replyToId,omitempty"`
-	Attachments   []dtos.AttachmentInput   `json:"attachments,omitempty"`
+	AttachmentIDs []string `json:"attachmentIds,omitempty"`
 	MentionedUserIDs []string `json:"mentionedUserIds,omitempty"`
 }
 
@@ -149,7 +153,7 @@ func (h *chatHandler) sendMessage(c fiber.Ctx) error {
 		ChatID:        chatID,
 		Body:          req.Body,
 		ReplyToID:     req.ReplyToID,
-		Attachments:   req.Attachments,
+		AttachmentIDs: req.AttachmentIDs,
 		MentionedUserIDs: req.MentionedUserIDs,
 	}, entities.BuildViewerFromCtx(c))
 	if err != nil {

@@ -1,0 +1,146 @@
+package usecase
+
+import (
+	"context"
+	"io"
+	"strings"
+	"testing"
+
+	"github.com/itzLilix/sessionzero-session-service/internal/entities"
+	"github.com/itzLilix/sessionzero-session-service/internal/infrastructure"
+	"github.com/itzLilix/sessionzero-shared/dtos"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func (f *roomFixture) upload(chatID, name, content string, by *entities.Viewer) *dtos.Attachment {
+	f.t.Helper()
+	file, err := f.chats.UploadFile(context.Background(), UploadChatFileInput{
+		ChatID: chatID, FileName: name, Size: int64(len(content)), Content: strings.NewReader(content),
+	}, by)
+	require.NoError(f.t, err)
+	return file
+}
+
+func (f *roomFixture) sendFiles(chatID, body string, by *entities.Viewer, ids ...string) (*dtos.MessagePayload, error) {
+	return f.chats.SendMessage(context.Background(), SendMessageInput{ChatID: chatID, Body: body, AttachmentIDs: ids}, by)
+}
+
+func (f *roomFixture) open(chatID, fileID string, by *entities.Viewer) error {
+	file, err := f.chats.OpenFile(context.Background(), chatID, fileID, by)
+	if err == nil {
+		file.Content.Close()
+	}
+	return err
+}
+
+func (f *roomFixture) stored(fileID string) bool {
+	file, err := f.files.Open(fileID)
+	if err != nil {
+		require.ErrorIs(f.t, err, infrastructure.ErrNotFound)
+		return false
+	}
+	file.Close()
+	return true
+}
+
+func TestFilesSentAndRead(t *testing.T) {
+	f, ctx := newRoomFixture(t), context.Background()
+	session := f.session("", f.anna, f.boris, f.vera)
+	chat := f.group(session, f.anna, f.boris)
+
+	b := f.upload(chat, "b.txt", "second", f.anna)
+	a := f.upload(chat, "a.txt", "first", f.anna)
+	assert.ErrorIs(t, f.open(chat, a.ID, f.anna), ErrNotFound, "not sent yet")
+
+	msg, err := f.sendFiles(chat, "", f.anna, a.ID, b.ID)
+	require.NoError(t, err)
+	assert.Equal(t, []dtos.Attachment{*a, *b}, msg.Attachments)
+
+	page, err := f.chats.ListMessages(ctx, &ListMessagesInput{ChatID: chat}, f.boris)
+	require.NoError(t, err)
+	require.Len(t, page.Messages, 1)
+	assert.Equal(t, msg.Attachments, page.Messages[0].Attachments, "keeps the order")
+
+	file, err := f.chats.OpenFile(ctx, chat, b.ID, f.boris)
+	require.NoError(t, err)
+	content, err := io.ReadAll(file.Content)
+	file.Content.Close()
+	require.NoError(t, err)
+	assert.Equal(t, "second", string(content))
+
+	assert.ErrorIs(t, f.open(chat, a.ID, f.vera), ErrForbidden, "not a member")
+	other := f.group(session, f.vera, f.boris)
+	assert.ErrorIs(t, f.open(other, a.ID, f.vera), ErrNotFound, "through another chat")
+}
+
+func TestFilesOnlyOwnUnsentCanBeAttached(t *testing.T) {
+	f := newRoomFixture(t)
+	session := f.session("", f.anna, f.boris)
+	chat, other := f.group(session, f.anna, f.boris), f.direct(session, f.anna, f.boris)
+	file := f.upload(chat, "a.txt", "text", f.anna)
+
+	_, err := f.sendFiles(chat, "", f.boris, file.ID)
+	assert.ErrorIs(t, err, ErrInvalidData, "someone else's")
+	_, err = f.sendFiles(other, "", f.anna, file.ID)
+	assert.ErrorIs(t, err, ErrInvalidData, "from another chat")
+	_, err = f.sendFiles(chat, "", f.anna, file.ID, file.ID)
+	assert.ErrorIs(t, err, ErrInvalidData, "twice in a message")
+	_, err = f.sendFiles(chat, "", f.anna, "nonsense")
+	assert.ErrorIs(t, err, ErrInvalidData)
+	_, err = f.sendFiles(chat, "", f.anna, make([]string, maxAttachments+1)...)
+	assert.ErrorIs(t, err, ErrInvalidData, "too many")
+
+	_, err = f.sendFiles(chat, "", f.anna, file.ID)
+	require.NoError(t, err, "failed attempts leave the file unsent")
+	_, err = f.sendFiles(chat, "", f.anna, file.ID)
+	assert.ErrorIs(t, err, ErrInvalidData, "already sent")
+}
+
+func TestFilesUploadRejected(t *testing.T) {
+	f, ctx := newRoomFixture(t), context.Background()
+	session := f.session("", f.anna, f.boris, f.vera)
+	chat := f.group(session, f.anna, f.boris)
+	try := func(size int, content string, by *entities.Viewer) error {
+		_, err := f.chats.UploadFile(ctx, UploadChatFileInput{
+			ChatID: chat, FileName: "a", Size: int64(size), Content: strings.NewReader(content),
+		}, by)
+		return err
+	}
+
+	assert.ErrorIs(t, try(1, "a", f.vera), ErrForbidden)
+	assert.ErrorIs(t, try(0, "", f.boris), ErrInvalidData, "empty")
+	assert.ErrorIs(t, try(10, "half", f.boris), ErrInvalidData, "cut short")
+	assert.ErrorIs(t, try(1025, strings.Repeat("a", 1025), f.boris), ErrFileTooLarge)
+	assert.NoError(t, try(1024, strings.Repeat("a", 1024), f.boris))
+
+	_, err := f.db.Exec(ctx, `
+		INSERT INTO chat_role_permissions (chat_id, role, can_send_files) VALUES ($1, 'member', FALSE)
+		ON CONFLICT (chat_id, role) DO UPDATE SET can_send_files = FALSE`, chat)
+	require.NoError(t, err)
+	assert.ErrorIs(t, try(1, "a", f.boris), ErrForbidden, "files are not allowed")
+	assert.NoError(t, f.send(chat, f.boris), "text still is")
+}
+
+func TestFilesDeleted(t *testing.T) {
+	f, ctx := newRoomFixture(t), context.Background()
+	chat := f.group(f.session("", f.anna, f.boris), f.anna, f.boris)
+
+	sent, unsent := f.upload(chat, "a", "a", f.anna), f.upload(chat, "b", "b", f.anna)
+	msg, err := f.sendFiles(chat, "caption", f.anna, sent.ID)
+	require.NoError(t, err)
+
+	assert.ErrorIs(t, f.chats.DiscardFile(ctx, chat, sent.ID, f.anna), ErrNotFound, "already sent")
+	assert.ErrorIs(t, f.chats.DiscardFile(ctx, chat, unsent.ID, f.boris), ErrNotFound, "someone else's")
+	require.NoError(t, f.chats.DiscardFile(ctx, chat, unsent.ID, f.anna))
+	assert.False(t, f.stored(unsent.ID))
+
+	edited, err := f.chats.EditMessage(ctx, EditMessageInput{ChatID: chat, MessageID: msg.ID}, f.anna)
+	require.NoError(t, err, "the caption can be erased")
+	assert.Len(t, edited.Attachments, 1)
+
+	require.True(t, f.stored(sent.ID))
+	require.NoError(t, f.chats.DeleteMessage(ctx, chat, msg.ID, f.anna))
+	assert.False(t, f.stored(sent.ID))
+	assert.ErrorIs(t, f.open(chat, sent.ID, f.anna), ErrNotFound)
+}

@@ -27,6 +27,7 @@ type roomFixture struct {
 	sessions  *sessionUsecase
 	campaigns *campaignUsecase
 	chats     *chatUsecase
+	files     FileStorage
 	systemID  string
 
 	master, anna, boris, vera *entities.Viewer
@@ -63,7 +64,8 @@ func newRoomFixture(t *testing.T) *roomFixture {
 	f.tx = infrastructure.NewTxManager(db)
 	f.sessions = NewSessionUsecase(sessionRepo, campaignRepo, f.repo, profile, broker, f.tx)
 	f.campaigns = NewCampaignUsecase(campaignRepo, sessionRepo, f.repo, f.tx)
-	f.chats = NewChatUsecase(f.repo, sessionRepo, profile, NewMockImageUploader(t), f.tx)
+	f.files = infrastructure.NewLocalFileStorage(t.TempDir(), 1024)
+	f.chats = NewChatUsecase(f.repo, sessionRepo, profile, NewMockImageUploader(t), f.files, f.tx)
 	require.NoError(t, db.QueryRow(ctx, "SELECT id FROM game_systems LIMIT 1").Scan(&f.systemID))
 	return f
 }

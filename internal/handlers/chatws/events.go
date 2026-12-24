@@ -2,8 +2,6 @@ package chatws
 
 import (
 	"encoding/json"
-
-	"github.com/itzLilix/sessionzero-shared/dtos"
 )
 
 // IncomingMessage is the envelope clients send us over the socket.
@@ -11,12 +9,12 @@ type IncomingMessage struct {
 	Type Event `json:"type"` // "message" | "edit" | "pin" | "unpin" | "read"
 
 	// type == "message" | "edit" (edit reuses Body/MentionedUserIDs;
-	// ReplyToID/Attachments/ClientNonce are set only when Type == "message")
-	Body             string                 `json:"body,omitempty"`
-	ReplyToID        string                 `json:"replyToId,omitempty"`
-	Attachments      []dtos.AttachmentInput `json:"attachments,omitempty"`
-	MentionedUserIDs []string               `json:"mentionedUserIds,omitempty"`
-	ClientNonce      string                 `json:"clientNonce,omitempty"` // echoed back so the client can reconcile its optimistic render
+	// ReplyToID/AttachmentIDs/ClientNonce are set only when Type == "message")
+	Body             string   `json:"body,omitempty"`
+	ReplyToID        string   `json:"replyToId,omitempty"`
+	AttachmentIDs    []string `json:"attachmentIds,omitempty"`
+	MentionedUserIDs []string `json:"mentionedUserIds,omitempty"`
+	ClientNonce      string   `json:"clientNonce,omitempty"` // echoed back so the client can reconcile its optimistic render
 
 	// type == "edit" | "pin" | "unpin" | "read" — for "read", this is the
 	// last message being marked read, not a target to mutate

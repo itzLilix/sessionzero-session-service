@@ -29,7 +29,7 @@ type SaveMessageParams struct {
 	ChatID string
 	SenderID string
 	Body string
-	Attachments []dtos.AttachmentInput
+	AttachmentIDs []string
 	MentionedUserIDs []string
 	ReplyTo *dtos.ReplySnippet
 }
@@ -453,28 +453,9 @@ func (r *chatRepository) SaveMessage(ctx context.Context, in *SaveMessageParams)
 		return nil, fmt.Errorf("touch chat: %w", err)
 	}
 
-	// One INSERT per attachment rather than a multi-row VALUES + RETURNING
-	// — Postgres doesn't guarantee RETURNING preserves input row order for
-	// multi-row inserts, and we need each returned id matched to its
-	// source attachment.
-	attachments := make([]dtos.Attachment, 0, len(in.Attachments))
-	for _, a := range in.Attachments {
-		q, args, err := r.psql.
-			Insert("message_attachments").
-			Columns("message_id", "name", "url", "mime_type", "size_bytes").
-			Values(id.String(), a.FileName, a.URL, a.MIMEType, a.SizeBytes).
-			Suffix("RETURNING id").
-			ToSql()
-		if err != nil {
-			return nil, fmt.Errorf("build insert attachment query: %w", err)
-		}
-		var attID string
-		if err := tx.QueryRow(ctx, q, args...).Scan(&attID); err != nil {
-			return nil, fmt.Errorf("insert attachment: %w", err)
-		}
-		attachments = append(attachments, dtos.Attachment{
-			ID: attID, FileName: a.FileName, URL: a.URL, MIMEType: a.MIMEType, SizeBytes: a.SizeBytes,
-		})
+	attachments, err := attachToMessage(ctx, tx, id.String(), in)
+	if err != nil {
+		return nil, err
 	}
 
 	if len(in.MentionedUserIDs) > 0 {
@@ -685,10 +666,10 @@ func (r *chatRepository) GetMessageByID(ctx context.Context, chatID, messageID s
 
 func (r *chatRepository) batchAttachments(ctx context.Context, messageIDs []string) (map[string][]dtos.Attachment, error) {
 	query, args, err := r.psql.
-		Select("message_id", "id", "name", "url", "mime_type", "size_bytes").
+		Select("message_id", "id", "name", "mime_type", "size_bytes").
 		From("message_attachments").
 		Where(sq.Eq{"message_id": messageIDs}).
-		OrderBy("id").
+		OrderBy("position").
 		ToSql()
 	if err != nil {
 		return nil, fmt.Errorf("build attachments query: %w", err)
@@ -704,7 +685,7 @@ func (r *chatRepository) batchAttachments(ctx context.Context, messageIDs []stri
 	for rows.Next() {
 		var msgID string
 		var a dtos.Attachment
-		if err := rows.Scan(&msgID, &a.ID, &a.FileName, &a.URL, &a.MIMEType, &a.SizeBytes); err != nil {
+		if err := rows.Scan(&msgID, &a.ID, &a.FileName, &a.MIMEType, &a.SizeBytes); err != nil {
 			return nil, fmt.Errorf("scan attachment row: %w", err)
 		}
 		out[msgID] = append(out[msgID], a)
@@ -1030,10 +1011,12 @@ func (r *chatRepository) SetPinned(ctx context.Context, chatID, messageID string
 	return &dtos.PinPayload{MessageID: messageID, PinnedBy: pinnedBy, PinnedAt: pinnedAt}, nil
 }
 
-func (r *chatRepository) DeleteMessage(ctx context.Context, chatID, messageID string) error {
+// DeleteMessage returns the ids of the message's files, which are left for the
+// caller to delete from the storage.
+func (r *chatRepository) DeleteMessage(ctx context.Context, chatID, messageID string) ([]string, error) {
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
-		return fmt.Errorf("begin tx: %w", err)
+		return nil, fmt.Errorf("begin tx: %w", err)
 	}
 	defer tx.Rollback(ctx) // no-op once committed
 
@@ -1044,15 +1027,15 @@ func (r *chatRepository) DeleteMessage(ctx context.Context, chatID, messageID st
 		Where("deleted_at IS NULL").
 		ToSql()
 	if err != nil {
-		return fmt.Errorf("build delete message query: %w", err)
+		return nil, fmt.Errorf("build delete message query: %w", err)
 	}
 
 	tag, err := tx.Exec(ctx, query, args...)
 	if err != nil {
-		return fmt.Errorf("delete message: %w", err)
+		return nil, fmt.Errorf("delete message: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
-		return ErrNotFound
+		return nil, ErrNotFound
 	}
 
 	// Soft delete doesn't trigger pinned_messages' ON DELETE CASCADE (that
@@ -1063,14 +1046,23 @@ func (r *chatRepository) DeleteMessage(ctx context.Context, chatID, messageID st
 		Where(sq.Eq{"message_id": messageID}).
 		ToSql()
 	if err != nil {
-		return fmt.Errorf("build unpin-on-delete query: %w", err)
+		return nil, fmt.Errorf("build unpin-on-delete query: %w", err)
 	}
 	if _, err := tx.Exec(ctx, unpinQuery, unpinArgs...); err != nil {
-		return fmt.Errorf("unpin on delete: %w", err)
+		return nil, fmt.Errorf("unpin on delete: %w", err)
+	}
+
+	rows, err := tx.Query(ctx, "DELETE FROM message_attachments WHERE message_id = $1 RETURNING id::text", messageID)
+	if err != nil {
+		return nil, fmt.Errorf("delete attachments: %w", err)
+	}
+	fileIDs, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("delete attachments: %w", err)
 	}
 
 	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("commit tx: %w", err)
+		return nil, fmt.Errorf("commit tx: %w", err)
 	}
-	return nil
+	return fileIDs, nil
 }

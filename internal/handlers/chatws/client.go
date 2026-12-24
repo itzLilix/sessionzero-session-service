@@ -122,7 +122,7 @@ func (c *Client) readPump() {
 }
 
 func (c *Client) handleMessage(in IncomingMessage) {
-	if in.Body == "" && len(in.Attachments) == 0 {
+	if in.Body == "" && len(in.AttachmentIDs) == 0 {
 		return // no bare-empty messages
 	}
 
@@ -135,7 +135,7 @@ func (c *Client) handleMessage(in IncomingMessage) {
 		ChatID:           c.ChatID,
 		Body:             in.Body,
 		ReplyToID:        replyToID,
-		Attachments:      in.Attachments,
+		AttachmentIDs:    in.AttachmentIDs,
 		MentionedUserIDs: in.MentionedUserIDs,
 	}, c.viewer)
 	if err != nil {
@@ -158,8 +158,8 @@ func (c *Client) handleMessage(in IncomingMessage) {
 }
 
 func (c *Client) handleEdit(in IncomingMessage) {
-	if in.MessageID == "" || in.Body == "" {
-		return // edits must still leave content — no editing into an empty message
+	if in.MessageID == "" {
+		return
 	}
 
 	payload, err := c.uc.EditMessage(c.ctx, usecase.EditMessageInput{

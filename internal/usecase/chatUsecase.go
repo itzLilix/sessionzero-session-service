@@ -10,6 +10,7 @@ import (
 	"github.com/itzLilix/sessionzero-session-service/internal/entities"
 	"github.com/itzLilix/sessionzero-session-service/internal/infrastructure"
 	"github.com/itzLilix/sessionzero-shared/dtos"
+	"github.com/itzLilix/sessionzero-shared/validation"
 	"github.com/rs/zerolog/log"
 )
 
@@ -18,11 +19,12 @@ type chatUsecase struct{
 	sessionRepo SessionRepository
 	profile ProfileClient
 	images ImageUploader
+	files  FileStorage
 	txManager infrastructure.TxManager
 }
 
-func NewChatUsecase(chatRepo ChatRepository, sessionRepo SessionRepository, profile ProfileClient, images ImageUploader, txManager infrastructure.TxManager) *chatUsecase {
-	return &chatUsecase{chatRepo: chatRepo, sessionRepo: sessionRepo, profile: profile, images: images, txManager: txManager}
+func NewChatUsecase(chatRepo ChatRepository, sessionRepo SessionRepository, profile ProfileClient, images ImageUploader, files FileStorage, txManager infrastructure.TxManager) *chatUsecase {
+	return &chatUsecase{chatRepo: chatRepo, sessionRepo: sessionRepo, profile: profile, images: images, files: files, txManager: txManager}
 }
 
 type ListChatsInput struct {
@@ -30,18 +32,11 @@ type ListChatsInput struct {
 	Scope  dtos.SessionType
 }
 
-type AttachmentInput struct {
-	FileName  string `json:"fileName"`
-	URL       string `json:"url"`
-	MIMEType  string `json:"mimeType,omitempty"`
-	SizeBytes int64  `json:"sizeBytes,omitempty"`
-}
-
 type SendMessageInput struct {
 	ChatID        string
 	Body          string  
 	ReplyToID     *string 
-	Attachments   []dtos.AttachmentInput
+	AttachmentIDs []string // uploaded with UploadFile
 	MentionedUserIDs []string
 }
 
@@ -224,8 +219,11 @@ func (uc *chatUsecase) SendMessage(ctx context.Context, in SendMessageInput, v *
 	if !v.IsAuthenticated() {
 		return nil, ErrUnauthorized
 	}
-	if strings.TrimSpace(in.Body) == "" && len(in.Attachments) == 0 {
+	if strings.TrimSpace(in.Body) == "" && len(in.AttachmentIDs) == 0 {
 		return nil, ErrInvalidData
+	}
+	if len(in.AttachmentIDs) > maxAttachments {
+		return nil, invalidField("file", validation.TooMany, validation.Params{"max": maxAttachments})
 	}
 
 	if err := uc.requireWritable(ctx, in.ChatID, v.UserID); err != nil {
@@ -239,6 +237,11 @@ func (uc *chatUsecase) SendMessage(ctx context.Context, in SendMessageInput, v *
 	if !canSend {
 		return nil, ErrForbidden
 	}
+	if len(in.AttachmentIDs) > 0 {
+		if err := uc.requireCanSendFiles(ctx, in.ChatID, v.UserID); err != nil {
+			return nil, err
+		}
+	}
 
 	var reply *dtos.ReplySnippet
 	if in.ReplyToID != nil && *in.ReplyToID != "" {
@@ -248,16 +251,11 @@ func (uc *chatUsecase) SendMessage(ctx context.Context, in SendMessageInput, v *
 		}
 	}
 
-	// TODO(Phase 5 — file uploads): once uploads have their own table,
-	// verify each in.Attachments[i].URL belongs to a completed upload by
-	// v.UserID before persisting it below. Right now attachment metadata
-	// is trusted as-is from the client.
-
 	newMsg := infrastructure.SaveMessageParams{
 		ChatID:           in.ChatID,
 		SenderID:         v.UserID,
 		Body:             in.Body,
-		Attachments:      in.Attachments,
+		AttachmentIDs:    in.AttachmentIDs,
 		MentionedUserIDs: in.MentionedUserIDs,
 	}
 	if in.ReplyToID != nil {
@@ -289,10 +287,6 @@ func (uc *chatUsecase) EditMessage(ctx context.Context, in EditMessageInput, v *
 	if !v.IsAuthenticated() {
 		return nil, ErrUnauthorized
 	}
-	if strings.TrimSpace(in.Body) == "" {
-		return nil, ErrInvalidData
-	}
-
 	if err := uc.requireWritable(ctx, in.ChatID, v.UserID); err != nil {
 		return nil, err
 	}
@@ -303,6 +297,16 @@ func (uc *chatUsecase) EditMessage(ctx context.Context, in EditMessageInput, v *
 	}
 	if senderID != v.UserID {
 		return nil, ErrForbidden
+	}
+	if strings.TrimSpace(in.Body) == "" {
+		// Only a message with files can do without a text.
+		msg, err := uc.chatRepo.GetMessageByID(ctx, in.ChatID, in.MessageID)
+		if err != nil {
+			return nil, mapRepoErr("get message", err)
+		}
+		if len(msg.Attachments) == 0 {
+			return nil, ErrInvalidData
+		}
 	}
 
 	payload, err := uc.chatRepo.EditMessage(ctx, &infrastructure.EditMessageParams{
@@ -387,8 +391,14 @@ func (uc *chatUsecase) DeleteMessage(ctx context.Context, chatID, messageID stri
 		}
 	}
 
-	if err := uc.chatRepo.DeleteMessage(ctx, chatID, messageID); err != nil {
+	fileIDs, err := uc.chatRepo.DeleteMessage(ctx, chatID, messageID)
+	if err != nil {
 		return mapRepoErr("delete message", err)
+	}
+	for _, id := range fileIDs {
+		// Nobody can reach the file any more. If it can't be deleted now, say
+		// because it is being downloaded, that is no reason to fail.
+		_ = uc.files.Delete(id)
 	}
 	return nil
 }

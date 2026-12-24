@@ -22,9 +22,8 @@ type Usecase interface {
 	//     with ON DELETE SET NULL the way pinned_messages uses one — so
 	//     without an explicit check, a reply could point into a message
 	//     in a different chat entirely.
-	//   - Attachments arrive as client-supplied URLs, not IDs into a
-	//     table you already trust; confirm each URL actually belongs to
-	//     a completed upload by this sender before inserting it.
+	//   - Attachment IDs come from the client; each has to be an unsent
+	//     upload by this sender to this chat.
 	// Return an error — not a partial message — on either failure;
 	// readPump treats any error as a rejected send.
 	SendMessage(ctx context.Context, in usecase.SendMessageInput, v *entities.Viewer) (*dtos.MessagePayload, error)

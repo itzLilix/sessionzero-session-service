@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"io"
 	"mime/multipart"
 
 	"github.com/itzLilix/sessionzero-session-service/internal/entities"
@@ -19,6 +20,13 @@ type ProfileBroker interface {
 
 type ImageUploader interface {
 	Upload(file *multipart.FileHeader, subdir string) (string, error)
+}
+
+// FileStorage keeps private files under opaque keys.
+type FileStorage interface {
+	Save(key string, src io.Reader) (int64, error)
+	Open(key string) (io.ReadSeekCloser, error)
+	Delete(key string) error
 }
 
 type GameSystemsRepository interface {
@@ -123,5 +131,8 @@ type ChatRepository interface {
 	EditMessage(ctx context.Context, in *infrastructure.EditMessageParams) (*dtos.MessagePayload, error)
 	ListPinned(ctx context.Context, chatID string) ([]dtos.PinPayload, error)
 	SetPinned(ctx context.Context, chatID, messageID string, pinned bool, actorID string) (*dtos.PinPayload, error)
-	DeleteMessage(ctx context.Context, chatID, messageID string) error
+	DeleteMessage(ctx context.Context, chatID, messageID string) ([]string, error)
+	AddAttachment(ctx context.Context, p *infrastructure.AddAttachmentParams) error
+	GetSentAttachment(ctx context.Context, chatID, fileID string) (*dtos.Attachment, error)
+	DeleteUnsentAttachment(ctx context.Context, chatID, fileID, uploaderID string) error
 }

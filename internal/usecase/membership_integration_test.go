@@ -56,7 +56,7 @@ func TestMembershipFollowsSessionsAndCampaigns(t *testing.T) {
 	tx := infrastructure.NewTxManager(db)
 	sessions := NewSessionUsecase(sessionRepo, campaignRepo, chatRepo, profile, broker, tx)
 	campaigns := NewCampaignUsecase(campaignRepo, sessionRepo, chatRepo, tx)
-	chats := NewChatUsecase(chatRepo, sessionRepo, profile, NewMockImageUploader(t), tx)
+	chats := NewChatUsecase(chatRepo, sessionRepo, profile, NewMockImageUploader(t), NewMockFileStorage(t), tx)
 
 	var systemID string
 	require.NoError(t, db.QueryRow(ctx, "SELECT id FROM game_systems LIMIT 1").Scan(&systemID))
