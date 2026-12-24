@@ -20,7 +20,8 @@ import (
 const (
 	maxAttachments    = 10
 	maxFileNameLength = 255
-	maxImageDimension = 1 << 16
+	maxMediaDimension = 1 << 16
+	maxDurationMs     = 7 * 24 * 60 * 60 * 1000
 )
 
 type UploadChatFileInput struct {
@@ -28,10 +29,12 @@ type UploadChatFileInput struct {
 	FileName string
 	// Size is what the client announced; a connection lost halfway delivers less.
 	Size int64
-	// Width and Height are those of an image, or zero if unknown.
-	Width   int
-	Height  int
-	Content io.Reader
+	// Width and Height are those of an image or a video, or zero if unknown.
+	Width  int
+	Height int
+	// DurationMs is that of audio or a video, or zero if unknown.
+	DurationMs int
+	Content    io.Reader
 }
 
 type ChatFile struct {
@@ -58,8 +61,12 @@ func (uc *chatUsecase) UploadFile(ctx context.Context, in UploadChatFileInput, v
 		FileName: cleanFileName(in.FileName),
 	}
 	file.MIMEType = detectMIMEType(file.FileName, head)
-	if strings.HasPrefix(file.MIMEType, "image/") && validDimension(in.Width) && validDimension(in.Height) {
+	kind, _, _ := strings.Cut(file.MIMEType, "/")
+	if (kind == "image" || kind == "video") && validDimension(in.Width) && validDimension(in.Height) {
 		file.Width, file.Height = &in.Width, &in.Height
+	}
+	if (kind == "audio" || kind == "video") && in.DurationMs > 0 && in.DurationMs <= maxDurationMs {
+		file.DurationMs = &in.DurationMs
 	}
 
 	size, err := uc.files.Save(file.ID, content)
@@ -84,6 +91,7 @@ func (uc *chatUsecase) UploadFile(ctx context.Context, in UploadChatFileInput, v
 		SizeBytes:  file.SizeBytes,
 		Width:      file.Width,
 		Height:     file.Height,
+		DurationMs: file.DurationMs,
 	})
 	if err != nil {
 		_ = uc.files.Delete(file.ID)
@@ -146,7 +154,7 @@ func (uc *chatUsecase) requireCanSendFiles(ctx context.Context, chatID, userID s
 }
 
 func validDimension(pixels int) bool {
-	return pixels > 0 && pixels <= maxImageDimension
+	return pixels > 0 && pixels <= maxMediaDimension
 }
 
 // cleanFileName keeps only the last path element, without control characters,
@@ -193,6 +201,7 @@ var mediaTypes = map[string]string{
 	".mp4":  "video/mp4",
 	".m4v":  "video/mp4",
 	".webm": "video/webm",
+	".mov":  "video/quicktime",
 	".ogv":  "video/ogg",
 	".pdf":  "application/pdf",
 }

@@ -666,7 +666,7 @@ func (r *chatRepository) GetMessageByID(ctx context.Context, chatID, messageID s
 
 func (r *chatRepository) batchAttachments(ctx context.Context, messageIDs []string) (map[string][]dtos.Attachment, error) {
 	query, args, err := r.psql.
-		Select("message_id", "id", "name", "mime_type", "size_bytes", "width", "height").
+		Select("message_id", "id", "name", "mime_type", "size_bytes", "width", "height", "duration_ms").
 		From("message_attachments").
 		Where(sq.Eq{"message_id": messageIDs}).
 		OrderBy("position").
@@ -685,7 +685,7 @@ func (r *chatRepository) batchAttachments(ctx context.Context, messageIDs []stri
 	for rows.Next() {
 		var msgID string
 		var a dtos.Attachment
-		if err := rows.Scan(&msgID, &a.ID, &a.FileName, &a.MIMEType, &a.SizeBytes, &a.Width, &a.Height); err != nil {
+		if err := rows.Scan(&msgID, &a.ID, &a.FileName, &a.MIMEType, &a.SizeBytes, &a.Width, &a.Height, &a.DurationMs); err != nil {
 			return nil, fmt.Errorf("scan attachment row: %w", err)
 		}
 		out[msgID] = append(out[msgID], a)

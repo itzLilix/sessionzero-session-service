@@ -31,8 +31,9 @@ func IsFileUpload(c fiber.Ctx) bool {
 // @Produce      json
 // @Param        chatId       path    string  true  "Chat ID"
 // @Param        X-File-Name  header  string  true  "Percent-encoded file name"
-// @Param        width        query   int     false  "Width of an image, in pixels"
-// @Param        height       query   int     false  "Height of an image, in pixels"
+// @Param        width        query   int     false  "Width of an image or a video, in pixels"
+// @Param        height       query   int     false  "Height of an image or a video, in pixels"
+// @Param        durationMs   query   int     false  "Duration of audio or a video, in milliseconds"
 // @Success      201  {object}  dtos.Attachment
 // @Failure      400  {object}  ErrorResponse
 // @Failure      403  {object}  ErrorResponse
@@ -50,14 +51,16 @@ func (h *chatHandler) uploadFile(c fiber.Ctx) error {
 	// Zero, that is, unknown, if absent or malformed.
 	width, _ := strconv.Atoi(c.Query("width"))
 	height, _ := strconv.Atoi(c.Query("height"))
+	durationMs, _ := strconv.Atoi(c.Query("durationMs"))
 
 	file, err := h.uc.UploadFile(c.Context(), uc.UploadChatFileInput{
-		ChatID:   c.Params("chatId"),
-		FileName: name,
-		Size:     int64(c.Request().Header.ContentLength()),
-		Width:    width,
-		Height:   height,
-		Content:  body,
+		ChatID:     c.Params("chatId"),
+		FileName:   name,
+		Size:       int64(c.Request().Header.ContentLength()),
+		Width:      width,
+		Height:     height,
+		DurationMs: durationMs,
+		Content:    body,
 	}, entities.BuildViewerFromCtx(c))
 	if err != nil {
 		// The rest of the body may be unread, so the connection can't be reused.

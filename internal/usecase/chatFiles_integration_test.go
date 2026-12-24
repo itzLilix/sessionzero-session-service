@@ -174,3 +174,39 @@ func TestFilesImageDimensions(t *testing.T) {
 		assert.Nil(t, a.Height, a.FileName)
 	}
 }
+
+func TestFilesMediaDetails(t *testing.T) {
+	f, ctx := newRoomFixture(t), context.Background()
+	chat := f.group(f.session("", f.anna, f.boris), f.anna, f.boris)
+
+	var ids []string
+	for _, in := range []UploadChatFileInput{
+		{FileName: "a.mp4", Width: 640, Height: 480, DurationMs: 1500},
+		{FileName: "a.mp3", Width: 640, Height: 480, DurationMs: 1500},
+		{FileName: "a.png", DurationMs: 1500},
+		{FileName: "negative.mp3", DurationMs: -1},
+		{FileName: "absurd.mp3", DurationMs: maxDurationMs + 1},
+	} {
+		in.ChatID, in.Size, in.Content = chat, 1, strings.NewReader("a")
+		file, err := f.chats.UploadFile(ctx, in, f.anna)
+		require.NoError(t, err)
+		ids = append(ids, file.ID)
+	}
+	sent, err := f.sendFiles(chat, "", f.anna, ids...)
+	require.NoError(t, err)
+
+	msg, err := f.chats.GetMessageById(ctx, chat, sent.ID, f.boris)
+	require.NoError(t, err)
+	got := msg.Attachments
+	assert.Equal(t, sent.Attachments, got)
+
+	require.NotNil(t, got[0].DurationMs)
+	assert.Equal(t, 1500, *got[0].DurationMs)
+	assert.NotNil(t, got[0].Width, "videos have dimensions")
+	require.NotNil(t, got[1].DurationMs)
+	assert.Equal(t, 1500, *got[1].DurationMs)
+	assert.Nil(t, got[1].Width, "audio has none")
+	for _, a := range got[2:] {
+		assert.Nil(t, a.DurationMs, a.FileName)
+	}
+}

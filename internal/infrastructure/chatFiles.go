@@ -18,14 +18,15 @@ type AddAttachmentParams struct {
 	SizeBytes  int64
 	Width      *int
 	Height     *int
+	DurationMs *int
 }
 
 // AddAttachment records an uploaded file, which no message carries yet.
 func (r *chatRepository) AddAttachment(ctx context.Context, p *AddAttachmentParams) error {
 	_, err := execFromCtx(ctx, r.db).Exec(ctx, `
-		INSERT INTO message_attachments (id, chat_id, uploader_id, name, mime_type, size_bytes, width, height)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-	`, p.ID, p.ChatID, p.UploaderID, p.FileName, p.MIMEType, p.SizeBytes, p.Width, p.Height)
+		INSERT INTO message_attachments (id, chat_id, uploader_id, name, mime_type, size_bytes, width, height, duration_ms)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+	`, p.ID, p.ChatID, p.UploaderID, p.FileName, p.MIMEType, p.SizeBytes, p.Width, p.Height, p.DurationMs)
 	if err != nil {
 		return fmt.Errorf("insert attachment: %w", err)
 	}
@@ -37,11 +38,11 @@ func (r *chatRepository) AddAttachment(ctx context.Context, p *AddAttachmentPara
 func (r *chatRepository) GetSentAttachment(ctx context.Context, chatID, fileID string) (*dtos.Attachment, error) {
 	var a dtos.Attachment
 	err := execFromCtx(ctx, r.db).QueryRow(ctx, `
-		SELECT a.id, a.name, a.mime_type, a.size_bytes, a.width, a.height
+		SELECT a.id, a.name, a.mime_type, a.size_bytes, a.width, a.height, a.duration_ms
 		FROM message_attachments a
 		JOIN messages m ON m.id = a.message_id
 		WHERE a.id = $1 AND a.chat_id = $2 AND m.deleted_at IS NULL
-	`, fileID, chatID).Scan(&a.ID, &a.FileName, &a.MIMEType, &a.SizeBytes, &a.Width, &a.Height)
+	`, fileID, chatID).Scan(&a.ID, &a.FileName, &a.MIMEType, &a.SizeBytes, &a.Width, &a.Height, &a.DurationMs)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -77,8 +78,8 @@ func attachToMessage(ctx context.Context, tx pgx.Tx, messageID string, in *SaveM
 			UPDATE message_attachments
 			SET message_id = $1, position = $2
 			WHERE id = $3 AND chat_id = $4 AND uploader_id = $5 AND message_id IS NULL
-			RETURNING id, name, mime_type, size_bytes, width, height
-		`, messageID, i, id, in.ChatID, in.SenderID).Scan(&a.ID, &a.FileName, &a.MIMEType, &a.SizeBytes, &a.Width, &a.Height)
+			RETURNING id, name, mime_type, size_bytes, width, height, duration_ms
+		`, messageID, i, id, in.ChatID, in.SenderID).Scan(&a.ID, &a.FileName, &a.MIMEType, &a.SizeBytes, &a.Width, &a.Height, &a.DurationMs)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrInvalidData
 		}
