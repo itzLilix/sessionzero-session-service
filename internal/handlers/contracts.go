@@ -43,7 +43,7 @@ type GameSystemsUsecase interface {
 type SessionUsecase interface {
 	List(ctx context.Context, in uc.ListSessionsInput, v *entities.Viewer) (dtos.SessionListResponse, error)
 	GetByID(ctx context.Context, id string, v *entities.Viewer) (*dtos.SessionResponse, error)
-	Create(ctx context.Context, in uc.SessionInput, v *entities.Viewer) (*dtos.Session, error)
+	Create(ctx context.Context, in uc.CreateSessionInput, v *entities.Viewer) (*dtos.Session, error)
 	Edit(ctx context.Context, id string, v *entities.Viewer, in uc.SessionInput) (*dtos.Session, error)
 	Delete(ctx context.Context, id string, v *entities.Viewer) error
 	ChangeStatus(ctx context.Context, id string, v *entities.Viewer, status dtos.SessionStatus) (*dtos.Session, error)

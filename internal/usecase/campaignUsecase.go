@@ -302,28 +302,29 @@ func (uc *campaignUsecase) TieSession(ctx context.Context, campaignID string, in
 
 	params := &infrastructure.TieSessionParams{
 		CampaignID:        campaignID,
-		SessionID:         in.SessionID,
 		OrderIndex:        in.OrderIndex,
 		BriefDescription:  in.BriefDescription,
-		CachedTitle:       &session.Title,
-		CachedScheduledAt: session.ScheduledAt,
 	}
 
-	// err = uc.repo.TieSession(ctx, params)
-	// if err != nil {
-	// 	return mapRepoErr("tie session", err)
-	// }
 	err = uc.txManager.WithTx(ctx, func(ctx context.Context) error {
-		err = uc.repo.TieSession(ctx, params)
-		if err != nil {
-			return err
-		}
-		return uc.chatRepo.RetireSessionChat(ctx, in.SessionID)
+		return tieSession(ctx, uc.repo, uc.chatRepo, session, params)
 	})
 	if err != nil {
 		return mapRepoErr("tie session", err)
 	}
 	return nil
+}
+
+// tieSession puts the session into the campaign and archives its own general
+// chat in favour of the campaign's. Must run inside a transaction.
+func tieSession(ctx context.Context, campaigns CampaignRepository, chats ChatRepository, s *dtos.Session, p *infrastructure.TieSessionParams) error {
+	p.SessionID = s.Id
+	p.CachedTitle = &s.Title
+	p.CachedScheduledAt = s.ScheduledAt
+	if err := campaigns.TieSession(ctx, p); err != nil {
+		return err
+	}
+	return chats.RetireSessionChat(ctx, s.Id)
 }
 
 func (uc *campaignUsecase) EditTie(ctx context.Context, campaignID, sessionID string, v *entities.Viewer, in EditTieInput) (*dtos.CampaignSessionTie, error) {

@@ -67,6 +67,8 @@ type CreateSessionRequest struct {
 	DurationHours *float64                  `json:"durationHours,omitempty"`
 	Price         *float64                  `json:"price,omitempty"`
 	Availability  *dtos.SessionAvailability `json:"availability,omitempty"`
+	CampaignID    string                    `json:"campaignId,omitempty"` // tie to this campaign of yours
+	Publish       bool                      `json:"publish,omitempty"`    // publish instead of saving a draft
 }
 
 type EditSessionRequest struct {
@@ -255,6 +257,8 @@ func (h *sessionHandler) getByID(c fiber.Ctx) error {
 // @Success      201   {object} dtos.Session
 // @Failure      400   {object} ErrorResponse
 // @Failure      401   {object} ErrorResponse
+// @Failure      403   {object} ErrorResponse
+// @Failure      404   {object} ErrorResponse
 // @Failure      500   {object} ErrorResponse
 // @Security     CookieAuth
 // @Router       /v1/sessions [post]
@@ -284,7 +288,11 @@ func (h *sessionHandler) create(c fiber.Ctx) error {
 		in.Lng = &req.Location.Lng
 	}
 
-	session, err := h.uc.Create(c.Context(), in, entities.BuildViewerFromCtx(c))
+	session, err := h.uc.Create(c.Context(), usecase.CreateSessionInput{
+		SessionInput: in,
+		CampaignID:   req.CampaignID,
+		Publish:      req.Publish,
+	}, entities.BuildViewerFromCtx(c))
 	if err != nil {
 		h.log.Error().Err(err).Msg("create session failed")
 		return handleErr(c, err)

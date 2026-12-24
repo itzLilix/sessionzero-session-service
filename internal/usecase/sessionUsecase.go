@@ -13,14 +13,15 @@ import (
 
 type sessionUsecase struct {
 	repo    SessionRepository
+	campaignRepo CampaignRepository
 	chatRepo ChatRepository
 	profile ProfileClient
 	prBroker ProfileBroker
 	txManager infrastructure.TxManager
 }
 
-func NewSessionUsecase(repo SessionRepository, chatRepo ChatRepository, profile ProfileClient, profileBroker ProfileBroker, txManager infrastructure.TxManager) *sessionUsecase {
-	return &sessionUsecase{repo: repo, chatRepo: chatRepo, profile: profile, prBroker: profileBroker, txManager: txManager}
+func NewSessionUsecase(repo SessionRepository, campaignRepo CampaignRepository, chatRepo ChatRepository, profile ProfileClient, profileBroker ProfileBroker, txManager infrastructure.TxManager) *sessionUsecase {
+	return &sessionUsecase{repo: repo, campaignRepo: campaignRepo, chatRepo: chatRepo, profile: profile, prBroker: profileBroker, txManager: txManager}
 }
 
 func (uc *sessionUsecase) enrich(ctx context.Context, ids []string) map[string]dtos.UserBrief {
@@ -100,6 +101,12 @@ type SessionInput struct {
 	Lng           *float64
 	MaxSeats      *int16
 	Price         *float64
+}
+
+type CreateSessionInput struct {
+	SessionInput
+	CampaignID string // empty for a standalone session
+	Publish    bool   // publish right away instead of leaving a draft
 }
 
 type UploadFileInput struct {
@@ -207,7 +214,10 @@ func (uc *sessionUsecase) GetByID(ctx context.Context, id string, v *entities.Vi
 	return &dtos.SessionResponse{Session: *s, Players: players, Users: users, CampaignRef: campaignRef, Membership: membership[id]}, nil
 }
 
-func (uc *sessionUsecase) Create(ctx context.Context, in SessionInput, v *entities.Viewer) (*dtos.Session, error) {
+// Create makes the session and, if asked, ties it to a campaign and publishes it.
+// Everything is checked up front and written in one transaction, so a failed
+// request leaves nothing behind and can simply be repeated.
+func (uc *sessionUsecase) Create(ctx context.Context, in CreateSessionInput, v *entities.Viewer) (*dtos.Session, error) {
 	if !v.IsAuthenticated() {
 		return nil, ErrUnauthorized
 	}
@@ -220,8 +230,23 @@ func (uc *sessionUsecase) Create(ctx context.Context, in SessionInput, v *entiti
 	if in.Availability == nil {
 		in.Availability = &DEFAULT_AVAILABILITY
 	}
-	if err := validateSession(&in); err != nil {
+	if err := validateSession(&in.SessionInput); err != nil {
 		return nil, err
+	}
+	if in.Publish {
+		if err := validatePublishable(*in.Format, inOr(in.Address, ""), in.ScheduledAt); err != nil {
+			return nil, err
+		}
+	}
+	if in.CampaignID != "" {
+		campaign, err := uc.campaignRepo.GetByID(ctx, in.CampaignID)
+		if err != nil {
+			return nil, mapRepoErr("get campaign for create session", err)
+		}
+		// Not CanActAs: a campaign only holds sessions of its own master.
+		if !v.Is(campaign.MasterID) {
+			return nil, ErrForbidden
+		}
 	}
 
 	params := &infrastructure.CreateSessionParams{
@@ -248,10 +273,30 @@ func (uc *sessionUsecase) Create(ctx context.Context, in SessionInput, v *entiti
 		if err != nil {
 			return err
 		}
-		return uc.chatRepo.InitGeneralChat(ctx, s.Id, s.Type)
+		if err := uc.chatRepo.InitGeneralChat(ctx, s.Id, s.Type); err != nil {
+			return err
+		}
+		if in.CampaignID != "" {
+			tie := &infrastructure.TieSessionParams{CampaignID: in.CampaignID}
+			if err := tieSession(ctx, uc.campaignRepo, uc.chatRepo, s, tie); err != nil {
+				return err
+			}
+		}
+		if in.Publish {
+			if err := uc.repo.UpdateStatus(ctx, s.Id, dtos.Published); err != nil {
+				return err
+			}
+		}
+		if in.CampaignID != "" || in.Publish {
+			s, err = uc.repo.GetByID(ctx, s.Id) // type and status have changed
+		}
+		return err
 	})
 	if err != nil {
 		return nil, mapRepoErr("create session tx", err)
+	}
+	if in.Publish {
+		uc.pushHostedStat(ctx, s.MasterID)
 	}
 	return s, nil
 }
@@ -387,7 +432,11 @@ func (uc *sessionUsecase) ChangeStatus(ctx context.Context, id string, v *entiti
 	}
 
 	if status == dtos.Published{
-		if err := validatePublishable(existing); err != nil{
+		address := ""
+		if existing.Location != nil {
+			address = existing.Location.Address
+		}
+		if err := validatePublishable(existing.Format, address, existing.ScheduledAt); err != nil{
 			return nil, err
 		}
 	}
@@ -397,12 +446,7 @@ func (uc *sessionUsecase) ChangeStatus(ctx context.Context, id string, v *entiti
 	}
 
 	if status == dtos.Cancelled || status == dtos.Published {
-		stats := make(map[string]int, 1)
-		stat, err := uc.repo.CountMasterStat(ctx, existing.MasterID)
-		stats[existing.MasterID] = stat
-		if err == nil {
-			_ = uc.prBroker.UpdateStats(ctx, stats, dtos.HostedStatName)
-		}
+		uc.pushHostedStat(ctx, existing.MasterID)
 	}
 	if status == dtos.Completed {
 		stats, err := uc.repo.CountPlayersStats(ctx, id)
@@ -411,6 +455,19 @@ func (uc *sessionUsecase) ChangeStatus(ctx context.Context, id string, v *entiti
 		}
 	}
 	return uc.repo.GetByID(ctx, id)
+}
+
+// pushHostedStat is best effort: the counter in profile-service catches up on
+// the master's next status change.
+func (uc *sessionUsecase) pushHostedStat(ctx context.Context, masterID string) {
+	hosted, err := uc.repo.CountMasterStat(ctx, masterID)
+	if err != nil {
+		log.Error().Err(err).Str("masterId", masterID).Msg("count hosted sessions failed")
+		return
+	}
+	if err := uc.prBroker.UpdateStats(ctx, map[string]int{masterID: hosted}, dtos.HostedStatName); err != nil {
+		log.Error().Err(err).Str("masterId", masterID).Msg("push hosted stat failed")
+	}
 }
 
 // --- players ----------------------------------------------------------------

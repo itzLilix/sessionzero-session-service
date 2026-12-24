@@ -83,7 +83,7 @@ func main() {
 	txManager := infrastructure.NewTxManager(conn)
 
 	gameSystemsUsecase := usecase.NewGameSystemsUsecase(gameSystemsRepo)
-	sessionUsecase := usecase.NewSessionUsecase(sessionRepo, chatRepo, profileClient, profileClient, txManager)
+	sessionUsecase := usecase.NewSessionUsecase(sessionRepo, campaignRepo, chatRepo, profileClient, profileClient, txManager)
 	campaignUsecase := usecase.NewCampaignUsecase(campaignRepo, sessionRepo, chatRepo, txManager)
 	characterUsecase := usecase.NewCharacterUsecase()
 	chatUsecase := usecase.NewChatUsecase(chatRepo, sessionRepo)

@@ -547,7 +547,7 @@ func (r *sessionRepository) UpdateStatus(ctx context.Context, id string, status 
 		return fmt.Errorf("build update session status: %w", err)
 	}
 
-	tag, err := r.db.Exec(ctx, query, args...)
+	tag, err := execFromCtx(ctx, r.db).Exec(ctx, query, args...)
 	if err != nil {
 		return fmt.Errorf("exec update session status: %w", err)
 	}
