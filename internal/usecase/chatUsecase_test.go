@@ -63,3 +63,19 @@ func TestChatReads_ForbiddenForOutsider(t *testing.T) {
 	_, err = uc.ListPinned(ctx, testChatID, v)
 	assert.ErrorIs(t, err, ErrForbidden)
 }
+
+// The strict mock fails the test if anything past the write check is reached.
+func TestChatWrites_ForbiddenWithoutWriteAccess(t *testing.T) {
+	ctx := context.Background()
+	v := &entities.Viewer{UserID: "u1"}
+	uc, repo := newChatUC(t)
+	repo.EXPECT().CanWrite(ctx, testChatID, "u1").Return(false, nil)
+
+	_, err := uc.SendMessage(ctx, SendMessageInput{ChatID: testChatID, Body: "hi"}, v)
+	assert.ErrorIs(t, err, ErrForbidden)
+	_, err = uc.EditMessage(ctx, EditMessageInput{ChatID: testChatID, MessageID: "m1", Body: "hi"}, v)
+	assert.ErrorIs(t, err, ErrForbidden)
+	_, err = uc.SetPinned(ctx, testChatID, "m1", true, v)
+	assert.ErrorIs(t, err, ErrForbidden)
+	assert.ErrorIs(t, uc.DeleteMessage(ctx, testChatID, "m1", v), ErrForbidden)
+}

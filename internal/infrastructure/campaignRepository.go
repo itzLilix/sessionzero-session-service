@@ -304,7 +304,7 @@ func (r *campaignRepository) Delete(ctx context.Context, id string) error {
 		return fmt.Errorf("build delete campaign: %w", err)
 	}
 
-	tag, err := r.db.Exec(ctx, deleteSQL, args...)
+	tag, err := execFromCtx(ctx, r.db).Exec(ctx, deleteSQL, args...)
 	if err != nil {
 		return fmt.Errorf("exec delete campaign: %w", err)
 	}
@@ -312,6 +312,27 @@ func (r *campaignRepository) Delete(ctx context.Context, id string) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+// ListTiedSessionIDs returns every session of the campaign, unfiltered by
+// visibility. Inside a transaction it also locks the campaign row, so no session
+// can be tied to it until commit.
+func (r *campaignRepository) ListTiedSessionIDs(ctx context.Context, campaignID string) ([]string, error) {
+	db := execFromCtx(ctx, r.db)
+
+	if _, err := db.Exec(ctx, "SELECT 1 FROM campaigns WHERE id = $1 FOR UPDATE", campaignID); err != nil {
+		return nil, fmt.Errorf("lock campaign: %w", err)
+	}
+
+	rows, err := db.Query(ctx, "SELECT session_id FROM campaign_sessions WHERE campaign_id = $1", campaignID)
+	if err != nil {
+		return nil, fmt.Errorf("query tied sessions: %w", err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("scan tied sessions: %w", err)
+	}
+	return ids, nil
 }
 
 func (r *campaignRepository) UpdateStatus(ctx context.Context, id string, status dtos.CampaignStatus) error {

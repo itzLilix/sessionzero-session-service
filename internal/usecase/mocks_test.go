@@ -3314,6 +3314,74 @@ func (_c *MockCampaignRepository_ListSessions_Call) RunAndReturn(run func(ctx co
 	return _c
 }
 
+// ListTiedSessionIDs provides a mock function for the type MockCampaignRepository
+func (_mock *MockCampaignRepository) ListTiedSessionIDs(ctx context.Context, campaignID string) ([]string, error) {
+	ret := _mock.Called(ctx, campaignID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ListTiedSessionIDs")
+	}
+
+	var r0 []string
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) ([]string, error)); ok {
+		return returnFunc(ctx, campaignID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) []string); ok {
+		r0 = returnFunc(ctx, campaignID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]string)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string) error); ok {
+		r1 = returnFunc(ctx, campaignID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockCampaignRepository_ListTiedSessionIDs_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListTiedSessionIDs'
+type MockCampaignRepository_ListTiedSessionIDs_Call struct {
+	*mock.Call
+}
+
+// ListTiedSessionIDs is a helper method to define mock.On call
+//   - ctx context.Context
+//   - campaignID string
+func (_e *MockCampaignRepository_Expecter) ListTiedSessionIDs(ctx interface{}, campaignID interface{}) *MockCampaignRepository_ListTiedSessionIDs_Call {
+	return &MockCampaignRepository_ListTiedSessionIDs_Call{Call: _e.mock.On("ListTiedSessionIDs", ctx, campaignID)}
+}
+
+func (_c *MockCampaignRepository_ListTiedSessionIDs_Call) Run(run func(ctx context.Context, campaignID string)) *MockCampaignRepository_ListTiedSessionIDs_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockCampaignRepository_ListTiedSessionIDs_Call) Return(strings []string, err error) *MockCampaignRepository_ListTiedSessionIDs_Call {
+	_c.Call.Return(strings, err)
+	return _c
+}
+
+func (_c *MockCampaignRepository_ListTiedSessionIDs_Call) RunAndReturn(run func(ctx context.Context, campaignID string) ([]string, error)) *MockCampaignRepository_ListTiedSessionIDs_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // ReorderSessions provides a mock function for the type MockCampaignRepository
 func (_mock *MockCampaignRepository) ReorderSessions(ctx context.Context, campaignID string, orderedSessionIDs []string) error {
 	ret := _mock.Called(ctx, campaignID, orderedSessionIDs)
@@ -3724,69 +3792,6 @@ func (_c *MockChatRepository_AddMembers_Call) RunAndReturn(run func(ctx context.
 	return _c
 }
 
-// AddMembersToGeneral provides a mock function for the type MockChatRepository
-func (_mock *MockChatRepository) AddMembersToGeneral(ctx context.Context, sessionID string, userIDs []string) error {
-	ret := _mock.Called(ctx, sessionID, userIDs)
-
-	if len(ret) == 0 {
-		panic("no return value specified for AddMembersToGeneral")
-	}
-
-	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string, []string) error); ok {
-		r0 = returnFunc(ctx, sessionID, userIDs)
-	} else {
-		r0 = ret.Error(0)
-	}
-	return r0
-}
-
-// MockChatRepository_AddMembersToGeneral_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'AddMembersToGeneral'
-type MockChatRepository_AddMembersToGeneral_Call struct {
-	*mock.Call
-}
-
-// AddMembersToGeneral is a helper method to define mock.On call
-//   - ctx context.Context
-//   - sessionID string
-//   - userIDs []string
-func (_e *MockChatRepository_Expecter) AddMembersToGeneral(ctx interface{}, sessionID interface{}, userIDs interface{}) *MockChatRepository_AddMembersToGeneral_Call {
-	return &MockChatRepository_AddMembersToGeneral_Call{Call: _e.mock.On("AddMembersToGeneral", ctx, sessionID, userIDs)}
-}
-
-func (_c *MockChatRepository_AddMembersToGeneral_Call) Run(run func(ctx context.Context, sessionID string, userIDs []string)) *MockChatRepository_AddMembersToGeneral_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 context.Context
-		if args[0] != nil {
-			arg0 = args[0].(context.Context)
-		}
-		var arg1 string
-		if args[1] != nil {
-			arg1 = args[1].(string)
-		}
-		var arg2 []string
-		if args[2] != nil {
-			arg2 = args[2].([]string)
-		}
-		run(
-			arg0,
-			arg1,
-			arg2,
-		)
-	})
-	return _c
-}
-
-func (_c *MockChatRepository_AddMembersToGeneral_Call) Return(err error) *MockChatRepository_AddMembersToGeneral_Call {
-	_c.Call.Return(err)
-	return _c
-}
-
-func (_c *MockChatRepository_AddMembersToGeneral_Call) RunAndReturn(run func(ctx context.Context, sessionID string, userIDs []string) error) *MockChatRepository_AddMembersToGeneral_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
 // CanAccessChat provides a mock function for the type MockChatRepository
 func (_mock *MockChatRepository) CanAccessChat(ctx context.Context, chatID string, userID string) (bool, error) {
 	ret := _mock.Called(ctx, chatID, userID)
@@ -3855,6 +3860,78 @@ func (_c *MockChatRepository_CanAccessChat_Call) Return(b bool, err error) *Mock
 }
 
 func (_c *MockChatRepository_CanAccessChat_Call) RunAndReturn(run func(ctx context.Context, chatID string, userID string) (bool, error)) *MockChatRepository_CanAccessChat_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// CanWrite provides a mock function for the type MockChatRepository
+func (_mock *MockChatRepository) CanWrite(ctx context.Context, chatID string, userID string) (bool, error) {
+	ret := _mock.Called(ctx, chatID, userID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CanWrite")
+	}
+
+	var r0 bool
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, string) (bool, error)); ok {
+		return returnFunc(ctx, chatID, userID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, string) bool); ok {
+		r0 = returnFunc(ctx, chatID, userID)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string, string) error); ok {
+		r1 = returnFunc(ctx, chatID, userID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockChatRepository_CanWrite_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CanWrite'
+type MockChatRepository_CanWrite_Call struct {
+	*mock.Call
+}
+
+// CanWrite is a helper method to define mock.On call
+//   - ctx context.Context
+//   - chatID string
+//   - userID string
+func (_e *MockChatRepository_Expecter) CanWrite(ctx interface{}, chatID interface{}, userID interface{}) *MockChatRepository_CanWrite_Call {
+	return &MockChatRepository_CanWrite_Call{Call: _e.mock.On("CanWrite", ctx, chatID, userID)}
+}
+
+func (_c *MockChatRepository_CanWrite_Call) Run(run func(ctx context.Context, chatID string, userID string)) *MockChatRepository_CanWrite_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockChatRepository_CanWrite_Call) Return(b bool, err error) *MockChatRepository_CanWrite_Call {
+	_c.Call.Return(b, err)
+	return _c
+}
+
+func (_c *MockChatRepository_CanWrite_Call) RunAndReturn(run func(ctx context.Context, chatID string, userID string) (bool, error)) *MockChatRepository_CanWrite_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -4629,6 +4706,63 @@ func (_c *MockChatRepository_ListSessionChats_Call) RunAndReturn(run func(ctx co
 	return _c
 }
 
+// RemoveFromCampaignChat provides a mock function for the type MockChatRepository
+func (_mock *MockChatRepository) RemoveFromCampaignChat(ctx context.Context, sessionID string) error {
+	ret := _mock.Called(ctx, sessionID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for RemoveFromCampaignChat")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) error); ok {
+		r0 = returnFunc(ctx, sessionID)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockChatRepository_RemoveFromCampaignChat_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RemoveFromCampaignChat'
+type MockChatRepository_RemoveFromCampaignChat_Call struct {
+	*mock.Call
+}
+
+// RemoveFromCampaignChat is a helper method to define mock.On call
+//   - ctx context.Context
+//   - sessionID string
+func (_e *MockChatRepository_Expecter) RemoveFromCampaignChat(ctx interface{}, sessionID interface{}) *MockChatRepository_RemoveFromCampaignChat_Call {
+	return &MockChatRepository_RemoveFromCampaignChat_Call{Call: _e.mock.On("RemoveFromCampaignChat", ctx, sessionID)}
+}
+
+func (_c *MockChatRepository_RemoveFromCampaignChat_Call) Run(run func(ctx context.Context, sessionID string)) *MockChatRepository_RemoveFromCampaignChat_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockChatRepository_RemoveFromCampaignChat_Call) Return(err error) *MockChatRepository_RemoveFromCampaignChat_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockChatRepository_RemoveFromCampaignChat_Call) RunAndReturn(run func(ctx context.Context, sessionID string) error) *MockChatRepository_RemoveFromCampaignChat_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // RetireSessionChat provides a mock function for the type MockChatRepository
 func (_mock *MockChatRepository) RetireSessionChat(ctx context.Context, sessionID string) error {
 	ret := _mock.Called(ctx, sessionID)
@@ -4836,6 +4970,63 @@ func (_c *MockChatRepository_SetPinned_Call) Return(pinPayload *dtos.PinPayload,
 }
 
 func (_c *MockChatRepository_SetPinned_Call) RunAndReturn(run func(ctx context.Context, chatID string, messageID string, pinned bool, actorID string) (*dtos.PinPayload, error)) *MockChatRepository_SetPinned_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// SyncGeneralChatMembers provides a mock function for the type MockChatRepository
+func (_mock *MockChatRepository) SyncGeneralChatMembers(ctx context.Context, sessionID string) error {
+	ret := _mock.Called(ctx, sessionID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for SyncGeneralChatMembers")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) error); ok {
+		r0 = returnFunc(ctx, sessionID)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockChatRepository_SyncGeneralChatMembers_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SyncGeneralChatMembers'
+type MockChatRepository_SyncGeneralChatMembers_Call struct {
+	*mock.Call
+}
+
+// SyncGeneralChatMembers is a helper method to define mock.On call
+//   - ctx context.Context
+//   - sessionID string
+func (_e *MockChatRepository_Expecter) SyncGeneralChatMembers(ctx interface{}, sessionID interface{}) *MockChatRepository_SyncGeneralChatMembers_Call {
+	return &MockChatRepository_SyncGeneralChatMembers_Call{Call: _e.mock.On("SyncGeneralChatMembers", ctx, sessionID)}
+}
+
+func (_c *MockChatRepository_SyncGeneralChatMembers_Call) Run(run func(ctx context.Context, sessionID string)) *MockChatRepository_SyncGeneralChatMembers_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockChatRepository_SyncGeneralChatMembers_Call) Return(err error) *MockChatRepository_SyncGeneralChatMembers_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockChatRepository_SyncGeneralChatMembers_Call) RunAndReturn(run func(ctx context.Context, sessionID string) error) *MockChatRepository_SyncGeneralChatMembers_Call {
 	_c.Call.Return(run)
 	return _c
 }

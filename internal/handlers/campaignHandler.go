@@ -17,13 +17,15 @@ type campaignHandler struct {
 	rbac middleware.RBACMiddleware
 	log  zerolog.Logger
 	uc   CampaignUsecase
+	conns ChatConnections
 }
 
-func NewCampaignHandler(uc CampaignUsecase, rbac middleware.RBACMiddleware, log zerolog.Logger) CampaignHandler {
+func NewCampaignHandler(uc CampaignUsecase, rbac middleware.RBACMiddleware, log zerolog.Logger, conns ChatConnections) CampaignHandler {
 	return &campaignHandler{
 		uc:   uc,
 		rbac: rbac,
 		log:  log,
+		conns: conns,
 	}
 }
 
@@ -230,6 +232,7 @@ func (h *campaignHandler) delete(c fiber.Ctx) error {
 		h.log.Error().Err(err).Str("campaignId", id).Msg("delete campaign failed")
 		return handleErr(c, err)
 	}
+	h.conns.DropRevoked(c.Context())
 	return c.SendStatus(fiber.StatusNoContent)
 }
 
@@ -331,6 +334,7 @@ func (h *campaignHandler) untieSession(c fiber.Ctx) error {
 	if err := h.uc.UntieSession(c.Context(), campaignId, sessionId, entities.BuildViewerFromCtx(c)); err != nil {
 		return handleErr(c, err)
 	}
+	h.conns.DropRevoked(c.Context())
 	return c.SendStatus(fiber.StatusNoContent)
 }
 

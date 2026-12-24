@@ -23,6 +23,7 @@ type Client struct {
 	uc     Usecase
 	conn   *websocket.Conn
 	send   chan []byte // outbound queue; only the hub/Client write to it, only writePump reads it
+	closeMessage []byte // set by the hub before it closes send
 	ChatID string
 	viewer *entities.Viewer
 
@@ -264,7 +265,7 @@ func (c *Client) writePump() {
 			_ = c.conn.SetWriteDeadline(time.Now().Add(writeWait))
 			if !ok {
 				// hub closed the channel (unregistered) — say goodbye and stop
-				_ = c.conn.WriteMessage(websocket.CloseMessage, []byte{})
+				_ = c.conn.WriteMessage(websocket.CloseMessage, c.closeMessage)
 				return
 			}
 			if err := c.conn.WriteMessage(websocket.TextMessage, msg); err != nil {

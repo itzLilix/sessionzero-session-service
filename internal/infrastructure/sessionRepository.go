@@ -526,7 +526,7 @@ func (r *sessionRepository) Delete(ctx context.Context, id string) error {
 		return fmt.Errorf("build delete session: %w", err)
 	}
 
-	tag, err := r.db.Exec(ctx, delete, args...)
+	tag, err := execFromCtx(ctx, r.db).Exec(ctx, delete, args...)
 	if err != nil {
 		return fmt.Errorf("exec delete session: %w", err)
 	}

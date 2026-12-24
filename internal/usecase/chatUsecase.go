@@ -73,6 +73,21 @@ func (uc *chatUsecase) CanAccessChat(ctx context.Context, chatID string, v *enti
 	return allowed, nil
 }
 
+// requireWritable guards every change to a chat's content.
+func (uc *chatUsecase) requireWritable(ctx context.Context, chatID, userID string) error {
+	if _, err := uuid.Parse(chatID); err != nil {
+		return ErrForbidden
+	}
+	ok, err := uc.chatRepo.CanWrite(ctx, chatID, userID)
+	if err != nil {
+		return mapRepoErr("check chat write access", err)
+	}
+	if !ok {
+		return ErrForbidden
+	}
+	return nil
+}
+
 func (uc *chatUsecase) ListForSession(ctx context.Context, sessionID string, v *entities.Viewer) ([]dtos.ChatSummary, error) {
 	if !v.IsAuthenticated() {
 		return nil, ErrUnauthorized
@@ -184,6 +199,10 @@ func (uc *chatUsecase) SendMessage(ctx context.Context, in SendMessageInput, v *
 		return nil, ErrInvalidData
 	}
 
+	if err := uc.requireWritable(ctx, in.ChatID, v.UserID); err != nil {
+		return nil, err
+	}
+
 	canSend, err := uc.chatRepo.GetSendPermission(ctx, in.ChatID, v.UserID)
 	if err != nil {
 		return nil, mapRepoErr("get send permission", err)
@@ -245,6 +264,10 @@ func (uc *chatUsecase) EditMessage(ctx context.Context, in EditMessageInput, v *
 		return nil, ErrInvalidData
 	}
 
+	if err := uc.requireWritable(ctx, in.ChatID, v.UserID); err != nil {
+		return nil, err
+	}
+
 	senderID, err := uc.chatRepo.GetMessageOwner(ctx, in.ChatID, in.MessageID)
 	if err != nil {
 		return nil, mapRepoErr("get message owner", err)
@@ -293,6 +316,10 @@ func (uc *chatUsecase) SetPinned(ctx context.Context, chatID, messageID string, 
 		return nil, ErrUnauthorized
 	}
 
+	if err := uc.requireWritable(ctx, chatID, v.UserID); err != nil {
+		return nil, err
+	}
+
 	perms, err := uc.chatRepo.GetPermissions(ctx, chatID, v.UserID)
 	if err != nil {
 		return nil, mapRepoErr("get permissions", err)
@@ -311,6 +338,9 @@ func (uc *chatUsecase) SetPinned(ctx context.Context, chatID, messageID string, 
 func (uc *chatUsecase) DeleteMessage(ctx context.Context, chatID, messageID string, v *entities.Viewer) error {
 	if !v.IsAuthenticated() {
 		return ErrUnauthorized
+	}
+	if err := uc.requireWritable(ctx, chatID, v.UserID); err != nil {
+		return err
 	}
 
 	senderID, err := uc.chatRepo.GetMessageOwner(ctx, chatID, messageID)

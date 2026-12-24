@@ -96,8 +96,8 @@ func main() {
 
 	handlers.NewChatHandler(chatUsecase, rbacMiddleware, log.Logger, hub).RegisterRoutes(v1)
 	handlers.NewGameSystemsHandler(gameSystemsUsecase, log.Logger, rbacMiddleware).RegisterRoutes(v1)
-	handlers.NewSessionHandler(sessionUsecase, chatUsecase, rbacMiddleware, log.Logger).RegisterRoutes(v1)
-	handlers.NewCampaignHandler(campaignUsecase, rbacMiddleware, log.Logger).RegisterRoutes(v1)
+	handlers.NewSessionHandler(sessionUsecase, chatUsecase, rbacMiddleware, log.Logger, hub).RegisterRoutes(v1)
+	handlers.NewCampaignHandler(campaignUsecase, rbacMiddleware, log.Logger, hub).RegisterRoutes(v1)
 	handlers.NewCharacterHandler(characterUsecase, rbacMiddleware, log.Logger).RegisterRoutes(v1)
 
 	go func() {

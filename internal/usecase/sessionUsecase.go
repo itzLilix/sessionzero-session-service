@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/itzLilix/sessionzero-session-service/internal/entities"
 	"github.com/itzLilix/sessionzero-session-service/internal/infrastructure"
 	"github.com/itzLilix/sessionzero-shared/dtos"
@@ -378,7 +379,13 @@ func (uc *sessionUsecase) Delete(ctx context.Context, id string, v *entities.Vie
 		return ErrForbidden
 	}
 
-	if err := uc.repo.Delete(ctx, id); err != nil {
+	err = uc.txManager.WithTx(ctx, func(ctx context.Context) error {
+		if err := uc.chatRepo.RemoveFromCampaignChat(ctx, id); err != nil {
+			return err
+		}
+		return uc.repo.Delete(ctx, id)
+	})
+	if err != nil {
 		return mapRepoErr("delete session", err)
 	}
 
@@ -536,13 +543,10 @@ func (uc *sessionUsecase) Join(ctx context.Context, sessionID string, v *entitie
 	//check players existence
 
 	err = uc.txManager.WithTx(ctx, func(ctx context.Context) error {
-		var err error
-		err = uc.repo.Join(ctx, sessionID, v.UserID)
-		if err != nil {
+		if err := uc.repo.Join(ctx, sessionID, v.UserID); err != nil {
 			return err
 		}
-		ids := []string{v.UserID} 
-		return uc.chatRepo.AddMembersToGeneral(ctx, sessionID, ids)
+		return uc.chatRepo.SyncGeneralChatMembers(ctx, sessionID)
 	})
 	if err != nil {
 		return mapRepoErr("join session tx", err)
@@ -566,8 +570,11 @@ func (uc *sessionUsecase) AddPlayers(ctx context.Context, sessionID string, play
 	seen := make(map[string]struct{}, len(playerIDs))
 	deduped := make([]string, 0, len(playerIDs))
 	for _, id := range playerIDs {
-		if id == s.MasterID { return ErrForbidden }
 		if id == "" { continue }
+		parsed, err := uuid.Parse(id)
+		if err != nil { return fmt.Errorf("%w: invalid player id", ErrInvalidData) }
+		id = parsed.String() // canonical form, as the profile service returns it
+		if id == s.MasterID { return ErrForbidden }
 		if _, ok := seen[id]; ok { continue	}
 		
 		seen[id] = struct{}{}
@@ -576,11 +583,24 @@ func (uc *sessionUsecase) AddPlayers(ctx context.Context, sessionID string, play
 	if len(deduped) > int(s.MaxSeats) { return ErrInvalidData }
 	if len(deduped) == 0 { return nil }
 
-	//check players existence
-
-	err = uc.repo.AddPlayers(ctx, sessionID, deduped)
+	users, err := uc.profile.GetBriefs(ctx, deduped)
 	if err != nil {
-		return mapRepoErr("add plyers", err)
+		return mapRepoErr("add players: check users", err)
+	}
+	for _, id := range deduped {
+		if _, ok := users[id]; !ok {
+			return fmt.Errorf("%w: unknown player id", ErrInvalidData)
+		}
+	}
+
+	err = uc.txManager.WithTx(ctx, func(ctx context.Context) error {
+		if err := uc.repo.AddPlayers(ctx, sessionID, deduped); err != nil {
+			return err
+		}
+		return uc.chatRepo.SyncGeneralChatMembers(ctx, sessionID)
+	})
+	if err != nil {
+		return mapRepoErr("add players", err)
 	}
 	return nil
 }

@@ -1,6 +1,15 @@
 package chatws
 
-import "github.com/rs/zerolog"
+import (
+	"context"
+
+	"github.com/gofiber/contrib/v3/websocket"
+	"github.com/rs/zerolog"
+)
+
+// CloseAccessRevoked tells the client it may not reconnect to this chat. The
+// frontend matches on the number (chatsTab/socket.ts).
+const CloseAccessRevoked = 4403
 
 // Hub keeps track of connected clients grouped by chat room (chatID) and
 // fans out messages to every client in a room. One Hub per process; start
@@ -11,6 +20,8 @@ type Hub struct {
 	register   chan *Client
 	unregister chan *Client
 	broadcast  chan *RoomMessage
+	revoke     chan *Client
+	snapshot   chan chan []*Client
 
 	log zerolog.Logger
 }
@@ -27,6 +38,8 @@ func NewHub(log zerolog.Logger) *Hub {
 		register:   make(chan *Client),
 		unregister: make(chan *Client),
 		broadcast:  make(chan *RoomMessage, 256),
+		revoke:     make(chan *Client),
+		snapshot:   make(chan chan []*Client),
 		log:        log,
 	}
 }
@@ -43,15 +56,19 @@ func (h *Hub) Run() {
 			h.rooms[c.ChatID][c] = true
 
 		case c := <-h.unregister:
-			if clients, ok := h.rooms[c.ChatID]; ok {
-				if _, ok := clients[c]; ok {
-					delete(clients, c)
-					close(c.send)
-					if len(clients) == 0 {
-						delete(h.rooms, c.ChatID)
-					}
+			h.remove(c, nil)
+
+		case c := <-h.revoke:
+			h.remove(c, websocket.FormatCloseMessage(CloseAccessRevoked, "access revoked"))
+
+		case reply := <-h.snapshot:
+			var all []*Client
+			for _, clients := range h.rooms {
+				for c := range clients {
+					all = append(all, c)
 				}
 			}
+			reply <- all
 
 		case m := <-h.broadcast:
 			for c := range h.rooms[m.ChatID] {
@@ -65,6 +82,40 @@ func (h *Hub) Run() {
 					go func(c *Client) { h.unregister <- c }(c)
 				}
 			}
+		}
+	}
+}
+
+// remove drops the client from its room, once. closeMessage is what writePump
+// says goodbye with; closing send is what publishes it to that goroutine.
+func (h *Hub) remove(c *Client, closeMessage []byte) {
+	clients := h.rooms[c.ChatID]
+	if !clients[c] {
+		return
+	}
+	delete(clients, c)
+	c.closeMessage = closeMessage
+	close(c.send)
+	if len(clients) == 0 {
+		delete(h.rooms, c.ChatID)
+	}
+}
+
+// DropRevoked disconnects everyone who can no longer read the chat they are
+// connected to; access is otherwise only checked on connect. Call it after a
+// change that can take access away. The checks run on the caller's goroutine so
+// that a slow database doesn't stall broadcasts.
+func (h *Hub) DropRevoked(ctx context.Context) {
+	reply := make(chan []*Client, 1)
+	h.snapshot <- reply
+	for _, c := range <-reply {
+		allowed, err := c.uc.CanAccessChat(ctx, c.ChatID, c.viewer)
+		if err != nil {
+			h.log.Error().Err(err).Str("user_id", c.viewer.UserID).Str("chat_id", c.ChatID).Msg("chatws: access recheck failed")
+			continue
+		}
+		if !allowed {
+			h.revoke <- c
 		}
 	}
 }

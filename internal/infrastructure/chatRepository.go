@@ -340,6 +340,24 @@ func (r *chatRepository) CanAccessChat(ctx context.Context, chatID, userID strin
 	return true, nil
 }
 
+// CanWrite reports whether the user may change anything in the chat: they have
+// to be its member, and an archived chat is read-only.
+func (r *chatRepository) CanWrite(ctx context.Context, chatID, userID string) (bool, error) {
+	var ok bool
+	err := execFromCtx(ctx, r.db).QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1
+			FROM chat_members cm
+			JOIN chats c ON c.id = cm.chat_id
+			WHERE cm.chat_id = $1 AND cm.user_id = $2 AND c.archived_at IS NULL
+		)
+	`, chatID, userID).Scan(&ok)
+	if err != nil {
+		return false, fmt.Errorf("query chat write access: %w", err)
+	}
+	return ok, nil
+}
+
 func (r *chatRepository) GetSendPermission(ctx context.Context, chatID, userID string) (bool, error) {
 	query, args, err := r.psql.
 		Select("COALESCE(crp.can_send_messages, cm.role = 'owner')").
@@ -747,38 +765,62 @@ func (r *chatRepository) AddMembers(ctx context.Context, chatID string, userIDs 
 	return nil
 }
 
-func (r *chatRepository) AddMembersToGeneral(ctx context.Context, sessionID string, userIDs []string) error { 
-	var chatId string
-
-	query, args, err := r.psql.
-		Select("c.id").
-		From("chats c").
-		Where(sq.And{
-			sq.Eq{"c.kind": dtos.ChatGeneralKind},
-			sq.Or{
-				sq.And{
-					sq.Eq{"c.session_id": sessionID},
-					sq.Expr("c.archived_at IS NULL"),
-				},
-				sq.Expr(`
-					c.campaign_id = (
-						SELECT campaign_id
-						FROM campaign_sessions
-						WHERE session_id = ?
-					)
-				`, sessionID),
-			},
-		}).
-		ToSql()
+// SyncGeneralChatMembers adds every active player of the session to the general
+// chat currently in effect for it: the campaign's while tied, its own otherwise.
+// It only adds, existing rows keep their role. Call it after anything that
+// changes the session's players or which chat is in effect.
+func (r *chatRepository) SyncGeneralChatMembers(ctx context.Context, sessionID string) error {
+	_, err := execFromCtx(ctx, r.db).Exec(ctx, `
+		INSERT INTO chat_members (chat_id, user_id, role)
+		SELECT c.id, sp.player_id, 'member'
+		FROM session_players sp
+		LEFT JOIN campaign_sessions cs ON cs.session_id = sp.session_id
+		JOIN chats c ON c.kind = 'general' AND (
+			c.campaign_id = cs.campaign_id
+			OR (cs.campaign_id IS NULL AND c.session_id = sp.session_id AND c.archived_at IS NULL)
+		)
+		WHERE sp.session_id = $1 AND sp.status = 'active'
+		ON CONFLICT (chat_id, user_id) DO NOTHING
+	`, sessionID)
 	if err != nil {
-		return fmt.Errorf("build get general id query: %w", err)
+		return fmt.Errorf("sync general chat members: %w", err)
 	}
-	
-	if err := execFromCtx(ctx, r.db).QueryRow(ctx, query, args...).Scan(&chatId); err != nil {
-		return fmt.Errorf("exec get general id: %w", err)
+	return nil
+}
+
+// RemoveFromCampaignChat drops the session's players from its campaign's general
+// chat, keeping those active in another session of that campaign and anyone with
+// a role above member. A session outside any campaign is a no-op. Must run in a
+// transaction, before the session is untied or deleted.
+func (r *chatRepository) RemoveFromCampaignChat(ctx context.Context, sessionID string) error {
+	db := execFromCtx(ctx, r.db)
+
+	// Join locks this row too, so nobody can take a seat until we commit.
+	if _, err := db.Exec(ctx, "SELECT 1 FROM sessions WHERE id = $1 FOR UPDATE", sessionID); err != nil {
+		return fmt.Errorf("lock session: %w", err)
 	}
 
-	return r.AddMembers(ctx, chatId, userIDs)
+	_, err := db.Exec(ctx, `
+		DELETE FROM chat_members cm
+		USING campaign_sessions cs, chats c, session_players sp
+		WHERE cs.session_id = $1
+		  AND c.campaign_id = cs.campaign_id AND c.kind = 'general'
+		  AND sp.session_id = cs.session_id
+		  AND cm.chat_id = c.id AND cm.user_id = sp.player_id AND cm.role = 'member'
+		  AND NOT EXISTS (
+			SELECT 1
+			FROM campaign_sessions other
+			JOIN session_players osp ON osp.session_id = other.session_id
+			WHERE other.campaign_id = cs.campaign_id
+			  AND other.session_id <> cs.session_id
+			  AND osp.player_id = cm.user_id
+			  AND osp.status = 'active'
+		  )
+	`, sessionID)
+	if err != nil {
+		return fmt.Errorf("remove from campaign chat: %w", err)
+	}
+	return nil
 }
 
 func (r *chatRepository) GetPermissions(ctx context.Context, chatID, userID string) (*dtos.ChatPermissions, error) {

@@ -20,12 +20,14 @@ type sessionHandler struct {
 	log  zerolog.Logger
 	uc SessionUsecase
 	chatUC ChatUsecase
+	conns  ChatConnections
 }
 
-func NewSessionHandler(uc SessionUsecase, chatUC ChatUsecase, rbac middleware.RBACMiddleware, log zerolog.Logger) SessionHandler {
+func NewSessionHandler(uc SessionUsecase, chatUC ChatUsecase, rbac middleware.RBACMiddleware, log zerolog.Logger, conns ChatConnections) SessionHandler {
 	return &sessionHandler{
 		uc:   uc,
 		chatUC: chatUC,
+		conns: conns,
 		rbac: rbac,
 		log:  log,
 	}
@@ -367,6 +369,7 @@ func (h *sessionHandler) delete(c fiber.Ctx) error {
 		h.log.Error().Err(err).Str("sessionId", id).Msg("delete session failed")
 		return handleErr(c, err)
 	}
+	h.conns.DropRevoked(c.Context())
 	return c.SendStatus(fiber.StatusNoContent)
 }
 

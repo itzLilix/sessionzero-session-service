@@ -83,6 +83,7 @@ type CampaignRepository interface {
 	EditTie(ctx context.Context, p *infrastructure.EditTieParams) (*dtos.CampaignSessionTie, error)
 	UntieSession(ctx context.Context, campaignID, sessionID string) error
 	ReorderSessions(ctx context.Context, campaignID string, orderedSessionIDs []string) error
+	ListTiedSessionIDs(ctx context.Context, campaignID string) ([]string, error)
 
 	IsCampaignMember(ctx context.Context, campaignID, userID string) (bool, error)
 	ListPlayers(ctx context.Context, campaignID string) ([]dtos.SessionPlayer, error)
@@ -93,13 +94,15 @@ type ChatRepository interface {
 	RetireSessionChat(ctx context.Context, sessionID string) error
 	ListSessionChats(ctx context.Context, sessionID, userID string) ([]dtos.ChatSummary, error)
 	CanAccessChat(ctx context.Context, chatID, userID string) (bool, error)
+	CanWrite(ctx context.Context, chatID, userID string) (bool, error)
 	GetSendPermission(ctx context.Context, chatID, userID string) (bool, error)
 	GetReplySnippet(ctx context.Context, chatID, messageID string) (*dtos.ReplySnippet, error)
 	SaveMessage(ctx context.Context, p *infrastructure.SaveMessageParams) (*dtos.MessagePayload, error)
 	GetMessageByID(ctx context.Context, chatID, messageID string) (*dtos.MessagePayload, error)
 	ListMessages(ctx context.Context, p *infrastructure.ListMessagesParams) ([]dtos.MessagePayload, error)
 	AddMembers(ctx context.Context, chatID string, userIDs []string) error
-	AddMembersToGeneral(ctx context.Context, sessionID string, userIDs []string) error
+	SyncGeneralChatMembers(ctx context.Context, sessionID string) error
+	RemoveFromCampaignChat(ctx context.Context, sessionID string) error
 	GetPermissions(ctx context.Context, chatID, userID string) (*dtos.ChatPermissions, error)
 	GetMessageOwner(ctx context.Context, chatID, messageID string) (string, error)
 	EditMessage(ctx context.Context, in *infrastructure.EditMessageParams) (*dtos.MessagePayload, error)

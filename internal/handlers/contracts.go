@@ -83,3 +83,8 @@ type ChatUsecase interface {
 	ListReadState(ctx context.Context, chatID string, v *entities.Viewer) ([]dtos.ReadPayload, error)
 	GetPermissions(ctx context.Context, chatID string, v *entities.Viewer) (*dtos.ChatPermissions, error)
 }
+
+// ChatConnections is the live side of the chats, implemented by chatws.Hub.
+type ChatConnections interface {
+	DropRevoked(ctx context.Context)
+}
