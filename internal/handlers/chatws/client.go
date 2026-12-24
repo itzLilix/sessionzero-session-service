@@ -5,9 +5,9 @@ import (
 	"time"
 
 	"github.com/gofiber/contrib/v3/websocket"
-	"github.com/itzLilix/questboard-session-service/internal/entities"
-	"github.com/itzLilix/questboard-session-service/internal/usecase"
-	"github.com/itzLilix/questboard-shared/dtos"
+	"github.com/itzLilix/sessionzero-session-service/internal/entities"
+	"github.com/itzLilix/sessionzero-session-service/internal/usecase"
+	"github.com/itzLilix/sessionzero-shared/dtos"
 )
 
 const (

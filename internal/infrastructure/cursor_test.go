@@ -4,8 +4,8 @@ import (
 	"testing"
 
 	sq "github.com/Masterminds/squirrel"
-	"github.com/itzLilix/questboard-shared/cursor"
-	"github.com/itzLilix/questboard-shared/dtos"
+	"github.com/itzLilix/sessionzero-shared/cursor"
+	"github.com/itzLilix/sessionzero-shared/dtos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

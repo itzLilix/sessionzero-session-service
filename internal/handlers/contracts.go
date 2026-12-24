@@ -3,9 +3,9 @@ package handlers
 import (
 	"context"
 
-	"github.com/itzLilix/questboard-session-service/internal/entities"
-	uc "github.com/itzLilix/questboard-session-service/internal/usecase"
-	"github.com/itzLilix/questboard-shared/dtos"
+	"github.com/itzLilix/sessionzero-session-service/internal/entities"
+	uc "github.com/itzLilix/sessionzero-session-service/internal/usecase"
+	"github.com/itzLilix/sessionzero-shared/dtos"
 )
 
 type CampaignUsecase interface {

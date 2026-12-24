@@ -5,8 +5,8 @@ import (
 
 	"github.com/gofiber/contrib/v3/websocket"
 	"github.com/gofiber/fiber/v3"
-	"github.com/itzLilix/questboard-session-service/internal/entities"
-	"github.com/itzLilix/questboard-session-service/internal/middleware"
+	"github.com/itzLilix/sessionzero-session-service/internal/entities"
+	"github.com/itzLilix/sessionzero-session-service/internal/middleware"
 )
 
 // RegisterRoutes wires the chat websocket endpoint onto app.

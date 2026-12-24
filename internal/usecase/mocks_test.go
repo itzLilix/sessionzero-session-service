@@ -7,9 +7,9 @@ package usecase
 import (
 	"context"
 
-	"github.com/itzLilix/questboard-session-service/internal/entities"
-	"github.com/itzLilix/questboard-session-service/internal/infrastructure"
-	"github.com/itzLilix/questboard-shared/dtos"
+	"github.com/itzLilix/sessionzero-session-service/internal/entities"
+	"github.com/itzLilix/sessionzero-session-service/internal/infrastructure"
+	"github.com/itzLilix/sessionzero-shared/dtos"
 	mock "github.com/stretchr/testify/mock"
 )
 

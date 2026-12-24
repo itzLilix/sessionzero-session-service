@@ -6,8 +6,8 @@ import (
 	"fmt"
 
 	"github.com/gosimple/slug"
-	"github.com/itzLilix/questboard-session-service/internal/infrastructure"
-	"github.com/itzLilix/questboard-shared/dtos"
+	"github.com/itzLilix/sessionzero-session-service/internal/infrastructure"
+	"github.com/itzLilix/sessionzero-shared/dtos"
 )
 
 type gameSystemsUsecase struct {

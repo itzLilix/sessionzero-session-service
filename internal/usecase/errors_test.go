@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/itzLilix/questboard-session-service/internal/infrastructure"
-	"github.com/itzLilix/questboard-shared/cursor"
+	"github.com/itzLilix/sessionzero-session-service/internal/infrastructure"
+	"github.com/itzLilix/sessionzero-shared/cursor"
 	"github.com/stretchr/testify/assert"
 )
 

@@ -3,7 +3,7 @@ package chatws
 import (
 	"encoding/json"
 
-	"github.com/itzLilix/questboard-shared/dtos"
+	"github.com/itzLilix/sessionzero-shared/dtos"
 )
 
 // IncomingMessage is the envelope clients send us over the socket.
@@ -25,7 +25,7 @@ type IncomingMessage struct {
 
 // OutgoingEvent is the generic envelope broadcast to a room. Payload shape
 // depends on Type — clients switch on Type before unmarshaling Payload
-// into the matching DTO from questboard-shared/dtos:
+// into the matching DTO from sessionzero-shared/dtos:
 //
 //	EventMessage | EventEdit -> dtos.MessagePayload
 //	EventPin | EventUnpin    -> dtos.PinPayload

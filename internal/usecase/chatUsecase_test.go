@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/itzLilix/questboard-session-service/internal/entities"
+	"github.com/itzLilix/sessionzero-session-service/internal/entities"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

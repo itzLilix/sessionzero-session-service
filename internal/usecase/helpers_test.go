@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/itzLilix/questboard-shared/dtos"
+	"github.com/itzLilix/sessionzero-shared/dtos"
 	"github.com/stretchr/testify/assert"
 )
 

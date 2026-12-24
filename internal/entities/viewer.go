@@ -2,8 +2,8 @@ package entities
 
 import (
 	"github.com/gofiber/fiber/v3"
-	"github.com/itzLilix/questboard-session-service/internal/middleware"
-	"github.com/itzLilix/questboard-shared/dtos"
+	"github.com/itzLilix/sessionzero-session-service/internal/middleware"
+	"github.com/itzLilix/sessionzero-shared/dtos"
 )
 
 type Viewer struct {

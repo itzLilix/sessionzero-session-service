@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/itzLilix/questboard-shared/dtos"
+	"github.com/itzLilix/sessionzero-shared/dtos"
 )
 
 const (

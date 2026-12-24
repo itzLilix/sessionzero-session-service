@@ -2,10 +2,10 @@ package handlers
 
 import (
 	"github.com/gofiber/fiber/v3"
-	"github.com/itzLilix/questboard-session-service/internal/entities"
-	"github.com/itzLilix/questboard-session-service/internal/middleware"
-	uc "github.com/itzLilix/questboard-session-service/internal/usecase"
-	"github.com/itzLilix/questboard-shared/dtos"
+	"github.com/itzLilix/sessionzero-session-service/internal/entities"
+	"github.com/itzLilix/sessionzero-session-service/internal/middleware"
+	uc "github.com/itzLilix/sessionzero-session-service/internal/usecase"
+	"github.com/itzLilix/sessionzero-shared/dtos"
 	"github.com/rs/zerolog"
 )
 

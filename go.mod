@@ -1,10 +1,10 @@
-module github.com/itzLilix/questboard-session-service
+module github.com/itzLilix/sessionzero-session-service
 
 go 1.26.1
 
-require github.com/itzLilix/questboard-shared v1.0.0
+require github.com/itzLilix/sessionzero-shared v1.0.0
 
-replace github.com/itzLilix/questboard-shared => ./../questboard-shared
+replace github.com/itzLilix/sessionzero-shared => ./../sessionzero-shared
 
 require (
 	github.com/gofiber/contrib/v3/swaggo v1.0.6

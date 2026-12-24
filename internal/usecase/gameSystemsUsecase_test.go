@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/itzLilix/questboard-session-service/internal/infrastructure"
-	"github.com/itzLilix/questboard-shared/dtos"
+	"github.com/itzLilix/sessionzero-session-service/internal/infrastructure"
+	"github.com/itzLilix/sessionzero-shared/dtos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
