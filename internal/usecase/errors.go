@@ -29,15 +29,13 @@ func mapRepoErr(op string, err error) error {
 	if err == nil {
 		return nil
 	}
-		fmt.Println(err)
-
 	if errors.Is(err, infrastructure.ErrAlreadyExists) {
 		return ErrConflict
 	}
 	if errors.Is(err, infrastructure.ErrNotFound) {
 		return ErrNotFound
 	}
-	if errors.Is(err, infrastructure.ErrInvalidData) {
+	if errors.Is(err, infrastructure.ErrInvalidData) || infrastructure.IsMalformedInput(err) {
 		return ErrInvalidData
 	}
 	if errors.Is(err, cursor.ErrInvalidCursor) {

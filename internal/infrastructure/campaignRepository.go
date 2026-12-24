@@ -335,8 +335,8 @@ func (r *campaignRepository) UpdateStatus(ctx context.Context, id string, status
 	return nil
 }
 
-// ListSessionTies returns the campaign's session ties (the denormalized cache:
-// cached_title/cached_scheduled_at/order_index), with per-session visibility
+// ListSessionTies returns the campaign's session ties (session title and date,
+// order_index, brief_description), with per-session visibility
 // applied in SQL: private and draft sessions are hidden from viewers who are
 // neither the master nor an active player of that specific session. Admins see
 // everything. This is the cheap shape used by the campaign detail view
@@ -520,9 +520,8 @@ func (r *campaignRepository) TieSession(ctx context.Context, p *TieSessionParams
 	return nil
 }
 
-// EditTie updates a tie's brief_description and returns the refreshed tie. Every
-// tie column lives on campaign_sessions, so an UPDATE ... RETURNING is enough —
-// no JOIN to sessions is needed. A missing tie surfaces as ErrNotFound.
+// EditTie updates a tie's brief_description and returns the refreshed tie, with
+// title and date read from the session. A missing tie surfaces as ErrNotFound.
 func (r *campaignRepository) EditTie(ctx context.Context, p *EditTieParams) (*dtos.CampaignSessionTie, error) {
 	var briefArg any
 	if p.BriefDescription != nil {
@@ -533,7 +532,7 @@ func (r *campaignRepository) EditTie(ctx context.Context, p *EditTieParams) (*dt
 		Update("campaign_sessions").
 		Set("brief_description", briefArg).
 		Where(sq.Eq{"campaign_id": p.CampaignID, "session_id": p.SessionID}).
-		Suffix("RETURNING campaign_id, session_id, order_index, COALESCE(cached_title, ''), cached_scheduled_at, brief_description").
+		Suffix("RETURNING campaign_id, session_id, order_index, (SELECT title FROM sessions WHERE id = session_id), (SELECT scheduled_at FROM sessions WHERE id = session_id), brief_description").
 		ToSql()
 	if err != nil {
 		return nil, fmt.Errorf("build edit tie: %w", err)

@@ -429,6 +429,18 @@ func (r *chatRepository) SaveMessage(ctx context.Context, in *SaveMessageParams)
 		return nil, fmt.Errorf("insert message: %w", err)
 	}
 
+	touchChat, args, err := r.psql.
+		Update("chats").
+		Set("last_message_at", createdAt).
+		Where(sq.Eq{"id": in.ChatID}).
+		ToSql()
+	if err != nil {
+		return nil, fmt.Errorf("build touch chat query: %w", err)
+	}
+	if _, err := tx.Exec(ctx, touchChat, args...); err != nil {
+		return nil, fmt.Errorf("touch chat: %w", err)
+	}
+
 	// One INSERT per attachment rather than a multi-row VALUES + RETURNING
 	// — Postgres doesn't guarantee RETURNING preserves input row order for
 	// multi-row inserts, and we need each returned id matched to its

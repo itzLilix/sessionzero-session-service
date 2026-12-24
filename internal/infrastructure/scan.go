@@ -133,9 +133,11 @@ func scanCampaign(row pgx.Row, c *dtos.Campaign) error {
 	return nil
 }
 
+// Title and date come from the session itself, not from the cached_* columns:
+// those are written once when the session is tied and go stale on every edit.
 var campaignSessionTieColumns = []string{
 	"cs.campaign_id", "cs.session_id", "cs.order_index",
-	"COALESCE(cs.cached_title, '')", "cs.cached_scheduled_at",
+	"s.title", "s.scheduled_at",
 	"cs.brief_description",
 }
 
@@ -157,7 +159,7 @@ func scanCampaignSessionTie(row pgx.Row, t *dtos.CampaignSessionTie) error {
 	}
 	t.OrderIndex = int(orderIndex)
 	if cachedScheduledAt.Valid {
-		t.CachedScheduledAt = cachedScheduledAt.Time
+		t.CachedScheduledAt = &cachedScheduledAt.Time
 	}
 	if briefDescription.Valid {
 		s := briefDescription.String

@@ -140,7 +140,7 @@ func (uc *sessionUsecase) List(ctx context.Context, in ListSessionsInput, v *ent
 	}
 	users := uc.enrich(ctx, masterIDs)
 
-	campaigns, err := uc.repo.ListCampaignRefs(ctx, sessionIDs)
+	campaigns, err := uc.repo.ListCampaignRefs(ctx, sessionIDs, v)
 	if err != nil {
 		return dtos.SessionListResponse{}, mapRepoErr("list campaign refs for list sessions", err)
 	}
@@ -190,7 +190,7 @@ func (uc *sessionUsecase) GetByID(ctx context.Context, id string, v *entities.Vi
 
 	var campaignRef *dtos.SessionCampaignRef
 	if s.Type == dtos.CampaignType {
-		refs, err := uc.repo.ListCampaignRefs(ctx, []string{id})
+		refs, err := uc.repo.ListCampaignRefs(ctx, []string{id}, v)
 		if err != nil {
 			return nil, mapRepoErr("get campaign ref for get session by id", err)
 		}

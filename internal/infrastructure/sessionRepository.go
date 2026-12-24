@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	sq "github.com/Masterminds/squirrel"
@@ -215,10 +216,11 @@ func (r *sessionRepository) List(ctx context.Context, p ListSessionsParams, v *e
 	if p.SortOrder == dtos.SortDesc {
 		nulls = "NULLS FIRST"
 	}
-	q = q.OrderBy(
-		fmt.Sprintf("%s %s %s", sortCol, p.SortOrder, nulls),
-		fmt.Sprintf("s.id %s", p.SortOrder),
-	)
+	// sortCol may name several columns; the direction has to be on each of them.
+	for _, col := range strings.Split(sortCol, ", ") {
+		q = q.OrderBy(fmt.Sprintf("%s %s %s", col, p.SortOrder, nulls))
+	}
+	q = q.OrderBy(fmt.Sprintf("s.id %s", p.SortOrder))
 
 	q = q.Limit(uint64(p.Limit + 1))
 
@@ -283,19 +285,35 @@ func (r *sessionRepository) GetByID(ctx context.Context, id string) (*dtos.Sessi
 // ListCampaignRefs returns the campaign tie (campaign id + title + order index
 // within the campaign) for each of the given sessions, keyed by session id.
 // Standalone oneshots are simply absent from the map. A session belongs to at
-// most one campaign (UNIQUE on campaign_sessions.session_id).
-func (r *sessionRepository) ListCampaignRefs(ctx context.Context, sessionIDs []string) (map[string]dtos.SessionCampaignRef, error) {
+// most one campaign (UNIQUE on campaign_sessions.session_id). Private campaigns
+// are absent too unless the viewer is their master, a member or an admin.
+func (r *sessionRepository) ListCampaignRefs(ctx context.Context, sessionIDs []string, v *entities.Viewer) (map[string]dtos.SessionCampaignRef, error) {
 	refs := make(map[string]dtos.SessionCampaignRef, len(sessionIDs))
 	if len(sessionIDs) == 0 {
 		return refs, nil
 	}
 
-	query, args, err := r.psql.
+	q := r.psql.
 		Select("cs.session_id", "cs.campaign_id", "c.title", "cs.order_index").
 		From("campaign_sessions cs").
 		Join("campaigns c ON c.id = cs.campaign_id").
-		Where(sq.Eq{"cs.session_id": sessionIDs}).
-		ToSql()
+		Where(sq.Eq{"cs.session_id": sessionIDs})
+
+	if !v.IsAdmin() {
+		visibility := sq.Or{sq.NotEq{"c.availability": dtos.Private}}
+		if v.IsAuthenticated() {
+			visibility = append(visibility, sq.Eq{"c.master_id": v.UserID})
+			visibility = append(visibility, sq.Expr(`EXISTS (
+				SELECT 1
+				FROM campaign_sessions mcs
+				JOIN session_players sp ON sp.session_id = mcs.session_id
+				WHERE mcs.campaign_id = c.id AND sp.player_id = ? AND sp.status = ?
+			)`, v.UserID, dtos.PlayerActive))
+		}
+		q = q.Where(visibility)
+	}
+
+	query, args, err := q.ToSql()
 	if err != nil {
 		return nil, fmt.Errorf("build list campaign refs query: %w", err)
 	}

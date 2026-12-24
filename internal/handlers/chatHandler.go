@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/itzLilix/questboard-session-service/internal/entities"
@@ -146,7 +147,9 @@ func (h *chatHandler) sendMessage(c fiber.Ctx) error {
 		return fiber.ErrBadRequest
 	}
 
-	chatID := c.Params("chatId")
+	// Cloned because the hub keeps it past this request, and Params is a
+	// view into a buffer fasthttp reuses.
+	chatID := strings.Clone(c.Params("chatId"))
  
 	payload, err := h.uc.SendMessage(c.Context(), uc.SendMessageInput{
 		ChatID:        chatID,

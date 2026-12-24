@@ -37,9 +37,9 @@ func main() {
 	log.Logger = zerolog.New(zerolog.ConsoleWriter{Out: os.Stdout, TimeFormat: time.RFC3339}).
 		With().Timestamp().Logger()
 
-	err := godotenv.Load()
-	if err != nil {
-		log.Fatal().Err(err).Msg("error loading .env file")
+	// Optional: in containers the variables come from the environment itself.
+	if err := godotenv.Load(); err != nil {
+		log.Warn().Err(err).Msg(".env file not loaded, using environment variables")
 	}
 
 	cfg := config.Load()

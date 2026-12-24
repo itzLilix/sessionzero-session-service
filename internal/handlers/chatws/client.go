@@ -2,7 +2,6 @@ package chatws
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/gofiber/contrib/v3/websocket"
@@ -202,6 +201,10 @@ func (c *Client) handleRead(in IncomingMessage) {
 		return
 	}
 
+	if payload == nil {
+		return // MarkRead is not implemented yet
+	}
+
 	// Broadcasting read state to the whole room is what makes live
 	// seen-by lists possible on the client side (see MarkRead doc) —
 	// worth keeping at this member scale, unlike in a large chat.
@@ -209,7 +212,6 @@ func (c *Client) handleRead(in IncomingMessage) {
 }
 
 func (c *Client) handleDelete(in IncomingMessage) {
-	fmt.Println(in)
 	if in.MessageID == "" {
 		return
 	}

@@ -27,7 +27,7 @@ type SessionRepository interface {
 	// sessions
 	List(ctx context.Context, p infrastructure.ListSessionsParams, v *entities.Viewer) ([]dtos.Session, string, error)
 	GetByID(ctx context.Context, id string) (*dtos.Session, error)
-	ListCampaignRefs(ctx context.Context, sessionIDs []string) (map[string]dtos.SessionCampaignRef, error)
+	ListCampaignRefs(ctx context.Context, sessionIDs []string, v *entities.Viewer) (map[string]dtos.SessionCampaignRef, error)
 	GetViewerMemberships(ctx context.Context, sessionIDs []string, userID string) (map[string]dtos.SessionMembership, error)
 	Create(ctx context.Context, p *infrastructure.CreateSessionParams) (*dtos.Session, error)
 	Update(ctx context.Context, id string, p *infrastructure.UpdateSessionParams) (*dtos.Session, error)

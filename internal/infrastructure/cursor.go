@@ -1,7 +1,6 @@
 package infrastructure
 
 import (
-	"errors"
 	"fmt"
 	"time"
 
@@ -50,10 +49,19 @@ func applyCursor(q sq.SelectBuilder, c *sessionCursor, sortKey dtos.SessionListS
 
 	switch sortKey {
 	case dtos.SortSessionScheduledAt:
-		if c.ScheduledAt == nil {
-			return q, cursor.ErrInvalidCursor
+		// Undated sessions sort as "later than everything" (NULLS LAST ascending,
+		// NULLS FIRST descending); a cursor without a date points at one of them.
+		asc := sortOrder == dtos.SortAsc
+		switch {
+		case c.ScheduledAt == nil && asc:
+			return q.Where("(s.scheduled_at IS NULL AND s.id > ?)", c.ID), nil
+		case c.ScheduledAt == nil:
+			return q.Where("(s.scheduled_at IS NOT NULL OR s.id < ?)", c.ID), nil
+		case asc:
+			return q.Where("((s.scheduled_at, s.id) > (?, ?) OR s.scheduled_at IS NULL)", *c.ScheduledAt, c.ID), nil
+		default:
+			return q.Where("(s.scheduled_at, s.id) < (?, ?)", *c.ScheduledAt, c.ID), nil
 		}
-		return q.Where(fmt.Sprintf("(%s, s.id) %s (?, ?)", sortCol, op), *c.ScheduledAt, c.ID), nil
 	case dtos.SortSessionCreatedAt:
 		if c.CreatedAt == nil {
 			return q, cursor.ErrInvalidCursor
@@ -91,11 +99,7 @@ func buildNextCursor(last dtos.Session, sortKey dtos.SessionListSort, sortOrder 
 	}
 	switch sortKey {
 	case dtos.SortSessionScheduledAt:
-		if last.ScheduledAt == nil {
-			return "", errors.New("build next cursor: scheduled_at sort requires non-null ScheduledAt")
-		}
-		v := *last.ScheduledAt
-		c.ScheduledAt = &v
+		c.ScheduledAt = last.ScheduledAt // nil for an undated session
 	case dtos.SortSessionCreatedAt:
 		v := last.CreatedAt
 		c.CreatedAt = &v

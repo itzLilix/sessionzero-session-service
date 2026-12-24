@@ -311,7 +311,7 @@ func TestValidateListSessions_MasteringScope_Unauthenticated_NoMasterID(t *testi
 	in := &ListSessionsInput{Scope: dtos.ScopeMastering}
 
 	_, err := validateListSessions(in, v)
-	assert.ErrorIs(t, err, ErrForbidden)
+	assert.ErrorIs(t, err, ErrUnauthorized)
 }
 
 // --- playing scope ---
@@ -343,7 +343,7 @@ func TestValidateListSessions_PlayingScope_Unauthenticated_NoPlayerID(t *testing
 	in := &ListSessionsInput{Scope: dtos.ScopePlaying}
 
 	_, err := validateListSessions(in, v)
-	assert.ErrorIs(t, err, ErrForbidden)
+	assert.ErrorIs(t, err, ErrUnauthorized)
 }
 
 // --- format / type ---

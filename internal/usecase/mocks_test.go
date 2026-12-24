@@ -2044,8 +2044,8 @@ func (_c *MockSessionRepository_ListApplications_Call) RunAndReturn(run func(ctx
 }
 
 // ListCampaignRefs provides a mock function for the type MockSessionRepository
-func (_mock *MockSessionRepository) ListCampaignRefs(ctx context.Context, sessionIDs []string) (map[string]dtos.SessionCampaignRef, error) {
-	ret := _mock.Called(ctx, sessionIDs)
+func (_mock *MockSessionRepository) ListCampaignRefs(ctx context.Context, sessionIDs []string, v *entities.Viewer) (map[string]dtos.SessionCampaignRef, error) {
+	ret := _mock.Called(ctx, sessionIDs, v)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ListCampaignRefs")
@@ -2053,18 +2053,18 @@ func (_mock *MockSessionRepository) ListCampaignRefs(ctx context.Context, sessio
 
 	var r0 map[string]dtos.SessionCampaignRef
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, []string) (map[string]dtos.SessionCampaignRef, error)); ok {
-		return returnFunc(ctx, sessionIDs)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, []string, *entities.Viewer) (map[string]dtos.SessionCampaignRef, error)); ok {
+		return returnFunc(ctx, sessionIDs, v)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, []string) map[string]dtos.SessionCampaignRef); ok {
-		r0 = returnFunc(ctx, sessionIDs)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, []string, *entities.Viewer) map[string]dtos.SessionCampaignRef); ok {
+		r0 = returnFunc(ctx, sessionIDs, v)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(map[string]dtos.SessionCampaignRef)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, []string) error); ok {
-		r1 = returnFunc(ctx, sessionIDs)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, []string, *entities.Viewer) error); ok {
+		r1 = returnFunc(ctx, sessionIDs, v)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -2079,11 +2079,12 @@ type MockSessionRepository_ListCampaignRefs_Call struct {
 // ListCampaignRefs is a helper method to define mock.On call
 //   - ctx context.Context
 //   - sessionIDs []string
-func (_e *MockSessionRepository_Expecter) ListCampaignRefs(ctx interface{}, sessionIDs interface{}) *MockSessionRepository_ListCampaignRefs_Call {
-	return &MockSessionRepository_ListCampaignRefs_Call{Call: _e.mock.On("ListCampaignRefs", ctx, sessionIDs)}
+//   - v *entities.Viewer
+func (_e *MockSessionRepository_Expecter) ListCampaignRefs(ctx interface{}, sessionIDs interface{}, v interface{}) *MockSessionRepository_ListCampaignRefs_Call {
+	return &MockSessionRepository_ListCampaignRefs_Call{Call: _e.mock.On("ListCampaignRefs", ctx, sessionIDs, v)}
 }
 
-func (_c *MockSessionRepository_ListCampaignRefs_Call) Run(run func(ctx context.Context, sessionIDs []string)) *MockSessionRepository_ListCampaignRefs_Call {
+func (_c *MockSessionRepository_ListCampaignRefs_Call) Run(run func(ctx context.Context, sessionIDs []string, v *entities.Viewer)) *MockSessionRepository_ListCampaignRefs_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -2093,9 +2094,14 @@ func (_c *MockSessionRepository_ListCampaignRefs_Call) Run(run func(ctx context.
 		if args[1] != nil {
 			arg1 = args[1].([]string)
 		}
+		var arg2 *entities.Viewer
+		if args[2] != nil {
+			arg2 = args[2].(*entities.Viewer)
+		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -2106,7 +2112,7 @@ func (_c *MockSessionRepository_ListCampaignRefs_Call) Return(stringToSessionCam
 	return _c
 }
 
-func (_c *MockSessionRepository_ListCampaignRefs_Call) RunAndReturn(run func(ctx context.Context, sessionIDs []string) (map[string]dtos.SessionCampaignRef, error)) *MockSessionRepository_ListCampaignRefs_Call {
+func (_c *MockSessionRepository_ListCampaignRefs_Call) RunAndReturn(run func(ctx context.Context, sessionIDs []string, v *entities.Viewer) (map[string]dtos.SessionCampaignRef, error)) *MockSessionRepository_ListCampaignRefs_Call {
 	_c.Call.Return(run)
 	return _c
 }

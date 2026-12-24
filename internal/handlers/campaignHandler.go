@@ -298,7 +298,10 @@ func (h *campaignHandler) tieSession(c fiber.Ctx) error {
 	campaignId := c.Params("id")
 
 	var req TieSessionRequest
-	c.Bind().Body(&req)
+	if err := c.Bind().Body(&req); err != nil {
+		h.log.Warn().Err(err).Msg("invalid tie session body")
+		return handleErr(c, uc.ErrInvalidData)
+	}
 
 	err := h.uc.TieSession(c.Context(), campaignId, uc.TieSessionInput{
 		SessionID: req.SessionID,
