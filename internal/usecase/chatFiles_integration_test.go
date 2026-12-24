@@ -144,3 +144,33 @@ func TestFilesDeleted(t *testing.T) {
 	assert.False(t, f.stored(sent.ID))
 	assert.ErrorIs(t, f.open(chat, sent.ID, f.anna), ErrNotFound)
 }
+
+func TestFilesImageDimensions(t *testing.T) {
+	f, ctx := newRoomFixture(t), context.Background()
+	chat := f.group(f.session("", f.anna, f.boris), f.anna, f.boris)
+
+	var ids []string
+	for _, in := range []UploadChatFileInput{
+		{FileName: "a.png", Width: 640, Height: 480},
+		{FileName: "unknown.png"},
+		{FileName: "absurd.png", Width: 1 << 20, Height: 1},
+		{FileName: "not an image.pdf", Width: 640, Height: 480},
+	} {
+		in.ChatID, in.Size, in.Content = chat, 1, strings.NewReader("a")
+		file, err := f.chats.UploadFile(ctx, in, f.anna)
+		require.NoError(t, err)
+		ids = append(ids, file.ID)
+	}
+	sent, err := f.sendFiles(chat, "", f.anna, ids...)
+	require.NoError(t, err)
+
+	msg, err := f.chats.GetMessageById(ctx, chat, sent.ID, f.boris)
+	require.NoError(t, err)
+	assert.Equal(t, sent.Attachments, msg.Attachments)
+	require.NotNil(t, msg.Attachments[0].Width)
+	assert.Equal(t, [2]int{640, 480}, [2]int{*msg.Attachments[0].Width, *msg.Attachments[0].Height})
+	for _, a := range msg.Attachments[1:] {
+		assert.Nil(t, a.Width, a.FileName)
+		assert.Nil(t, a.Height, a.FileName)
+	}
+}

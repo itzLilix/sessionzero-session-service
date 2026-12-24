@@ -20,13 +20,17 @@ import (
 const (
 	maxAttachments    = 10
 	maxFileNameLength = 255
+	maxImageDimension = 1 << 16
 )
 
 type UploadChatFileInput struct {
 	ChatID   string
 	FileName string
 	// Size is what the client announced; a connection lost halfway delivers less.
-	Size    int64
+	Size int64
+	// Width and Height are those of an image, or zero if unknown.
+	Width   int
+	Height  int
 	Content io.Reader
 }
 
@@ -54,6 +58,9 @@ func (uc *chatUsecase) UploadFile(ctx context.Context, in UploadChatFileInput, v
 		FileName: cleanFileName(in.FileName),
 	}
 	file.MIMEType = detectMIMEType(file.FileName, head)
+	if strings.HasPrefix(file.MIMEType, "image/") && validDimension(in.Width) && validDimension(in.Height) {
+		file.Width, file.Height = &in.Width, &in.Height
+	}
 
 	size, err := uc.files.Save(file.ID, content)
 	if errors.Is(err, infrastructure.ErrFileTooLarge) {
@@ -75,6 +82,8 @@ func (uc *chatUsecase) UploadFile(ctx context.Context, in UploadChatFileInput, v
 		FileName:   file.FileName,
 		MIMEType:   file.MIMEType,
 		SizeBytes:  file.SizeBytes,
+		Width:      file.Width,
+		Height:     file.Height,
 	})
 	if err != nil {
 		_ = uc.files.Delete(file.ID)
@@ -134,6 +143,10 @@ func (uc *chatUsecase) requireCanSendFiles(ctx context.Context, chatID, userID s
 		return ErrForbidden
 	}
 	return nil
+}
+
+func validDimension(pixels int) bool {
+	return pixels > 0 && pixels <= maxImageDimension
 }
 
 // cleanFileName keeps only the last path element, without control characters,
