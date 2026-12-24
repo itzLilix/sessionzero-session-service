@@ -168,12 +168,15 @@ func (h *campaignHandler) create(c fiber.Ctx) error {
 		return handleErr(c, uc.ErrInvalidData)
 	}
 
-	campaign, err := h.uc.Create(c.Context(), uc.CampaignInput{
-		Title:        &q.Title,
-		Description:  q.Description,
-		SystemID:     &q.SystemID,
-		Availability: &q.Availability,
-	}, entities.BuildViewerFromCtx(c))
+	in := uc.CampaignInput{
+		Title:       &q.Title,
+		Description: q.Description,
+		SystemID:    &q.SystemID,
+	}
+	if q.Availability != "" { // left out, the usecase picks the default
+		in.Availability = &q.Availability
+	}
+	campaign, err := h.uc.Create(c.Context(), in, entities.BuildViewerFromCtx(c))
 	if err != nil {
 		return handleErr(c, err)
 	}

@@ -7,6 +7,7 @@ import (
 	"github.com/itzLilix/sessionzero-session-service/internal/entities"
 	"github.com/itzLilix/sessionzero-session-service/internal/infrastructure"
 	"github.com/itzLilix/sessionzero-shared/dtos"
+	"github.com/itzLilix/sessionzero-shared/validation"
 )
 
 type campaignUsecase struct {
@@ -110,7 +111,7 @@ func (uc *campaignUsecase) Create(ctx context.Context, in CampaignInput, v *enti
 	}
 
 	if in.Title == nil {
-		return nil, ErrInvalidData
+		return nil, invalidField("title", validation.Required)
 	}
 
 	if err := validateCampaign(&in, v); err != nil {
@@ -362,10 +363,10 @@ func (uc *campaignUsecase) EditTie(ctx context.Context, campaignID, sessionID st
 		return nil, ErrUnauthorized
 	}
 	if in.BriefDescription == nil {
-		return nil, ErrInvalidData
+		return nil, invalidField("briefDescription", validation.Required)
 	}
 	if err := validateEditTie(&in); err != nil {
-		return nil, ErrInvalidData
+		return nil, err
 	}
 
 	campaign, err := uc.repo.GetByID(ctx, campaignID)

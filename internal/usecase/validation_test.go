@@ -1,6 +1,7 @@
 package usecase
 
 import (
+	"github.com/itzLilix/sessionzero-shared/validation"
 	"testing"
 	"time"
 
@@ -683,4 +684,21 @@ func TestValidateListSessions_PlayingScope_Unauthenticated_WithExplicitID_OK(t *
 	require.NoError(t, err)
 	assert.Equal(t, "user-2", p.PlayerID)
 	assert.False(t, p.TargetIsViewer)
+}
+
+func TestValidationNamesEveryRejectedField(t *testing.T) {
+	title, price, hours := "  ab ", -1.0, 30.0
+	err := validateSession(&SessionInput{Title: &title, Price: &price, DurationHours: &hours})
+	assert.ErrorIs(t, err, ErrInvalidData)
+	assert.Equal(t, validation.Fields{
+		{Field: "title", Code: validation.TooShort, Params: validation.Params{"min": 3}},
+		{Field: "price", Code: validation.Min, Params: validation.Params{"min": 0}},
+		{Field: "durationHours", Code: validation.Max, Params: validation.Params{"max": 24}},
+	}, validation.From(err))
+
+	err = validatePublishable(dtos.Offline, " ", nil)
+	assert.Equal(t, validation.Fields{
+		{Field: "location", Code: validation.Required},
+		{Field: "scheduledAt", Code: validation.Required},
+	}, validation.From(err))
 }

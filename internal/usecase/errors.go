@@ -6,6 +6,7 @@ import (
 
 	"github.com/itzLilix/sessionzero-session-service/internal/infrastructure"
 	"github.com/itzLilix/sessionzero-shared/cursor"
+	"github.com/itzLilix/sessionzero-shared/validation"
 )
 
 var (
@@ -24,6 +25,29 @@ var (
 	ErrFileTooLarge = errors.New("file too large")
 	ErrInvalidFileType = errors.New("invalid file type")
 )
+
+// invalid is ErrInvalidData naming the rejected fields, or nil if there are none.
+func invalid(fields validation.Fields) error {
+	if len(fields) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%w: %w", ErrInvalidData, fields)
+}
+
+func invalidField(field, code string, params ...validation.Params) error {
+	var fields validation.Fields
+	fields.Add(field, code, params...)
+	return invalid(fields)
+}
+
+// joinInvalid merges the fields of several validation errors into one.
+func joinInvalid(errs ...error) error {
+	var fields validation.Fields
+	for _, err := range errs {
+		fields = append(fields, validation.From(err)...)
+	}
+	return invalid(fields)
+}
 
 func mapRepoErr(op string, err error) error {
 	if err == nil {

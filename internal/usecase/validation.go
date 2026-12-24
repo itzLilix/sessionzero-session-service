@@ -4,69 +4,76 @@ import (
 	"fmt"
 	"strings"
 	"time"
-	"unicode/utf8"
-
+	
 	"github.com/itzLilix/sessionzero-session-service/internal/entities"
 	"github.com/itzLilix/sessionzero-session-service/internal/infrastructure"
 	"github.com/itzLilix/sessionzero-shared/dtos"
+	"github.com/itzLilix/sessionzero-shared/validation"
+)
+
+// The limits below are mirrored by LIMITS in the frontend's formRules.ts.
+const (
+	minSessionTitleLen     = 3
+	maxTitleLen            = 100
+	maxDescriptionLen      = 2000
+	maxBriefDescriptionLen = 1000
+	maxAddressLen          = 400
+	minSeats               = 1
+	maxSeats               = 50
+	maxDurationHours       = 24
+	maxYearsAhead          = 10
 )
 
 func validateSession(in *SessionInput) error {
+	var fields validation.Fields
 	if in.Title != nil {
 		trimmed := strings.TrimSpace(*in.Title)
 		in.Title = &trimmed
-		if utf8.RuneCountInString(*in.Title) == 0 || utf8.RuneCountInString(*in.Title) > 100 {
-			return fmt.Errorf("%w: title must be 1-100 characters", ErrInvalidData)
-		}
+		fields.Length("title", trimmed, minSessionTitleLen, maxTitleLen)
 	}
-	if in.Description != nil && utf8.RuneCountInString(*in.Description) > 2000 {
-		return fmt.Errorf("%w: description must be <= 2000 characters", ErrInvalidData)
+	if in.Description != nil {
+		fields.Length("description", *in.Description, 0, maxDescriptionLen)
 	}
-	if in.MaxSeats != nil{
-		if *in.MaxSeats <= 0 {
-			return fmt.Errorf("%w: maxSeats must be > 0", ErrInvalidData)
-		}
-		if *in.MaxSeats > 50 {
-			return fmt.Errorf("%w: maxSeats must be <= 50", ErrInvalidData)
+	if in.MaxSeats != nil {
+		if *in.MaxSeats < minSeats {
+			fields.Add("maxSeats", validation.Min, validation.Params{"min": minSeats})
+		} else if *in.MaxSeats > maxSeats {
+			fields.Add("maxSeats", validation.Max, validation.Params{"max": maxSeats})
 		}
 	}
 	if in.Price != nil && *in.Price < 0 {
-		return fmt.Errorf("%w: price must be >= 0", ErrInvalidData)
+		fields.Add("price", validation.Min, validation.Params{"min": 0})
 	}
-	if in.DurationHours != nil { 
+	if in.DurationHours != nil {
 		if *in.DurationHours <= 0 {
-			return fmt.Errorf("%w: durationHours must be > 0", ErrInvalidData)
-		}
-		if *in.DurationHours > 24 {
-			return fmt.Errorf("%w: durationHours must be <= 24", ErrInvalidData)
+			fields.Add("durationHours", validation.Positive)
+		} else if *in.DurationHours > maxDurationHours {
+			fields.Add("durationHours", validation.Max, validation.Params{"max": maxDurationHours})
 		}
 	}
-	if in.ScheduledAt != nil && in.ScheduledAt.IsZero() {
-		return fmt.Errorf("%w: scheduledAt must be a valid date", ErrInvalidData)
-	}
-	if in.Format != nil {
-		if *in.Format != dtos.Online && *in.Format != dtos.Offline {
-			return fmt.Errorf("%w: invalid format", ErrInvalidData)
+	if in.ScheduledAt != nil {
+		if in.ScheduledAt.IsZero() {
+			fields.Add("scheduledAt", validation.InvalidValue)
+		} else if in.ScheduledAt.After(time.Now().AddDate(maxYearsAhead, 0, 0)) {
+			fields.Add("scheduledAt", validation.TooFar, validation.Params{"max": maxYearsAhead})
 		}
+	}
+	if in.Format != nil && *in.Format != dtos.Online && *in.Format != dtos.Offline {
+		fields.Add("format", validation.InvalidValue)
 	}
 	if in.Availability != nil {
 		if *in.Availability != dtos.Open && *in.Availability != dtos.Application && *in.Availability != dtos.Private {
-			return fmt.Errorf("%w: invalid availability", ErrInvalidData)
+			fields.Add("availability", validation.InvalidValue)
 		}
 	}
-	if in.Address != nil && utf8.RuneCountInString(*in.Address) > 400 {
-		return fmt.Errorf("%w: address must be <= 400 characters", ErrInvalidData)
+	if in.Address != nil {
+		fields.Length("location", *in.Address, 0, maxAddressLen)
 	}
-	if in.Lng != nil && (*in.Lng < -180 || *in.Lng > 180) {
-		return fmt.Errorf("%w: longitude must be <= +-180", ErrInvalidData)
+	if (in.Lng != nil && (*in.Lng < -180 || *in.Lng > 180)) ||
+		(in.Lat != nil && (*in.Lat < -90 || *in.Lat > 90)) {
+		fields.Add("location", validation.InvalidValue)
 	}
-	if in.Lat != nil && (*in.Lat < -90 || *in.Lat > 90) {
-		return fmt.Errorf("%w: latitude must be <= +-90", ErrInvalidData)
-	}
-	if in.ScheduledAt != nil && in.ScheduledAt.After(time.Now().AddDate(10, 0, 0)) {
-    	return fmt.Errorf("%w: scheduledAt too far in the future", ErrInvalidData)
-	}
-	return nil
+	return invalid(fields)
 }
 
 func validateListSessions(in *ListSessionsInput, v *entities.Viewer) (infrastructure.ListSessionsParams, error) {
@@ -311,43 +318,42 @@ func isValidCampaignStatus(s dtos.CampaignStatus) bool {
 }
 
 func validateCampaign(in *CampaignInput, v *entities.Viewer) error {
+	var fields validation.Fields
 	if in.Title != nil {
 		trimmed := strings.TrimSpace(*in.Title)
 		in.Title = &trimmed
-		if len(*in.Title) == 0 || utf8.RuneCountInString(*in.Title) > 100 {
-			return fmt.Errorf("%w: title must be 1-100 characters", ErrInvalidData)
-		}
+		fields.Length("title", trimmed, 1, maxTitleLen)
 	}
-
-	if in.Description != nil && utf8.RuneCountInString(*in.Description) > 2000 {
-		return fmt.Errorf("%w: description must be <= 2000 characters", ErrInvalidData)
+	if in.Description != nil {
+		fields.Length("description", *in.Description, 0, maxDescriptionLen)
 	}
-
 	if in.Availability != nil {
 		switch *in.Availability {
 		case dtos.Open, dtos.Private:
 		default:
-			return fmt.Errorf("%w: invalid availability", ErrInvalidData)
+			fields.Add("availability", validation.InvalidValue)
 		}
 	}
-
-	return nil
+	return invalid(fields)
 }
 
 func validateEditTie(in *EditTieInput) error {
-	if in.BriefDescription != nil && utf8.RuneCountInString(*in.BriefDescription) > 1000 {
-		return fmt.Errorf("%w: brief description must be <= 1000 characters", ErrInvalidData)
+	var fields validation.Fields
+	if in.BriefDescription != nil {
+		fields.Length("briefDescription", *in.BriefDescription, 0, maxBriefDescriptionLen)
 	}
-	return nil
+	return invalid(fields)
 }
 
 func validatePublishable(format dtos.SessionFormat, address string, scheduledAt *time.Time) error {
+	var fields validation.Fields
 	if format == dtos.Offline && strings.TrimSpace(address) == "" {
-		return fmt.Errorf("%w: offline sessions require an address before publish", ErrInvalidData)
+		fields.Add("location", validation.Required)
 	}
-
-	if scheduledAt == nil || scheduledAt.IsZero() || scheduledAt.Before(time.Now()) {
-		return fmt.Errorf("%w: sessions require a scheduledAt date before publish", ErrInvalidData)
+	if scheduledAt == nil || scheduledAt.IsZero() {
+		fields.Add("scheduledAt", validation.Required)
+	} else if scheduledAt.Before(time.Now()) {
+		fields.Add("scheduledAt", validation.Past)
 	}
-	return nil
+	return invalid(fields)
 }

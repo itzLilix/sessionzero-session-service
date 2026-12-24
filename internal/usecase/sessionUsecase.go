@@ -9,6 +9,7 @@ import (
 	"github.com/itzLilix/sessionzero-session-service/internal/entities"
 	"github.com/itzLilix/sessionzero-session-service/internal/infrastructure"
 	"github.com/itzLilix/sessionzero-shared/dtos"
+	"github.com/itzLilix/sessionzero-shared/validation"
 	"github.com/rs/zerolog/log"
 )
 
@@ -222,16 +223,23 @@ func (uc *sessionUsecase) Create(ctx context.Context, in CreateSessionInput, v *
 	if !v.IsAuthenticated() {
 		return nil, ErrUnauthorized
 	}
-	if in.Title == nil || *in.Title == "" ||
-	   in.Format == nil ||
-	   in.SystemID == nil || *in.SystemID == "" ||
-	   in.MaxSeats == nil {
-		return nil, fmt.Errorf("%w: missing required field", ErrInvalidData)
+	var missing validation.Fields
+	if in.Title == nil {
+		missing.Add("title", validation.Required)
+	}
+	if in.Format == nil {
+		missing.Add("format", validation.Required)
+	}
+	if in.SystemID == nil || *in.SystemID == "" {
+		missing.Add("systemId", validation.Required)
+	}
+	if in.MaxSeats == nil {
+		missing.Add("maxSeats", validation.Required)
 	}
 	if in.Availability == nil {
 		in.Availability = &DEFAULT_AVAILABILITY
 	}
-	if err := validateSession(&in.SessionInput); err != nil {
+	if err := joinInvalid(invalid(missing), validateSession(&in.SessionInput)); err != nil {
 		return nil, err
 	}
 	if in.Publish {
@@ -325,19 +333,19 @@ func (uc *sessionUsecase) Edit(ctx context.Context, id string, v *entities.Viewe
 	hasJoiners := existing.MaxSeats != existing.FreeSeats
 	if hasJoiners {
 		if in.Price != nil {
-			return nil, fmt.Errorf("%w: price is locked once players have joined", ErrInvalidData)
+			return nil, invalidField("price", validation.Locked)
 		}
 		if in.MaxSeats != nil {
 			currentPlayers := int16(existing.MaxSeats - existing.FreeSeats)
 			if *in.MaxSeats < currentPlayers {
-				return nil, fmt.Errorf("%w: maxSeats cannot drop below current player count (%d)", ErrInvalidData, currentPlayers)
+				return nil, invalidField("maxSeats", validation.BelowPlayers, validation.Params{"count": currentPlayers})
 			}
 		}
 	}
 
 	if in.Format != nil && *in.Format == dtos.Offline && existing.Status != dtos.Draft {
 		if in.Address == nil || *in.Address == "" || in.Lat == nil || in.Lng == nil {
-			return nil, fmt.Errorf("%w: offline sessions require location fields", ErrInvalidData)
+			return nil, invalidField("location", validation.Required)
 		}
 	}
 

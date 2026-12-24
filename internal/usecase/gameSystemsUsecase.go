@@ -7,6 +7,7 @@ import (
 
 	"github.com/gosimple/slug"
 	"github.com/itzLilix/sessionzero-session-service/internal/infrastructure"
+	"github.com/itzLilix/sessionzero-shared/validation"
 	"github.com/itzLilix/sessionzero-shared/dtos"
 )
 
@@ -48,7 +49,7 @@ func (uc *gameSystemsUsecase) Search(ctx context.Context, query string) ([]dtos.
 
 func (uc *gameSystemsUsecase) AddUserSystem(ctx context.Context, input *CreateGameSystemInput) (*dtos.GameSystem, error) {
 	if input.Name == "" {
-		return nil, ErrInvalidData
+		return nil, invalidField("name", validation.Required)
 	}
 	slug := slug.Make(input.Name)
 	
