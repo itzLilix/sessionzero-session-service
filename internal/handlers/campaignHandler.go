@@ -17,12 +17,14 @@ type campaignHandler struct {
 	rbac middleware.RBACMiddleware
 	log  zerolog.Logger
 	uc   CampaignUsecase
+	chatUC ChatUsecase
 	conns ChatConnections
 }
 
-func NewCampaignHandler(uc CampaignUsecase, rbac middleware.RBACMiddleware, log zerolog.Logger, conns ChatConnections) CampaignHandler {
+func NewCampaignHandler(uc CampaignUsecase, chatUC ChatUsecase, rbac middleware.RBACMiddleware, log zerolog.Logger, conns ChatConnections) CampaignHandler {
 	return &campaignHandler{
 		uc:   uc,
+		chatUC: chatUC,
 		rbac: rbac,
 		log:  log,
 		conns: conns,
@@ -62,6 +64,9 @@ type TieSessionRequest struct {
 	SessionID        string  `json:"sessionId"`
 	OrderIndex       *int    `json:"orderIndex,omitempty"`
 	BriefDescription *string `json:"briefDescription,omitempty"`
+	// CarryChats brings the session's group and direct chats into the campaign
+	// (the default) instead of archiving them.
+	CarryChats *bool `json:"carryChats,omitempty"`
 }
 
 type EditTieRequest struct {
@@ -313,10 +318,12 @@ func (h *campaignHandler) tieSession(c fiber.Ctx) error {
 		SessionID: req.SessionID,
 		OrderIndex: req.OrderIndex,
 		BriefDescription: req.BriefDescription,
+		CarryChats: req.CarryChats == nil || *req.CarryChats,
 	}, entities.BuildViewerFromCtx(c))
 	if err != nil {
 		return handleErr(c, err)
 	}
+	notifyChatsChanged(h.conns, roomAudience(c, h.chatUC, h.log, req.SessionID))
 	return c.SendStatus(fiber.StatusNoContent)
 }
 
@@ -334,10 +341,13 @@ func (h *campaignHandler) untieSession(c fiber.Ctx) error {
 	campaignId := c.Params("id")
 	sessionId := c.Params("sessionId")
 
+	// Before the change, while it still covers the whole campaign.
+	audience := roomAudience(c, h.chatUC, h.log, sessionId)
 	if err := h.uc.UntieSession(c.Context(), campaignId, sessionId, entities.BuildViewerFromCtx(c)); err != nil {
 		return handleErr(c, err)
 	}
 	h.conns.DropRevoked(c.Context())
+	notifyChatsChanged(h.conns, audience)
 	return c.SendStatus(fiber.StatusNoContent)
 }
 

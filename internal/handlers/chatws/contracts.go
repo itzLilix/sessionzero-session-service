@@ -11,6 +11,8 @@ import (
 // Persister saves chat messages, edits, pin state, and read state.
 // Implement against your existing messages/attachments repo.
 type Usecase interface {
+	Audience
+
 	// SaveMessage persists a new message (plus its message_attachments /
 	// message_mentions rows) and returns the fully resolved payload to
 	// broadcast. Two things the schema doesn't enforce for you, so check

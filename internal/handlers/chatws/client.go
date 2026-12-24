@@ -26,6 +26,7 @@ type Client struct {
 	closeMessage []byte // set by the hub before it closes send
 	ChatID string
 	viewer *entities.Viewer
+	personal bool // hears about all of the user's chats, see user.go
 
 	ctx context.Context
 	cancel context.CancelFunc
@@ -97,6 +98,10 @@ func (c *Client) readPump() {
 			return
 		}
 
+		if c.personal {
+			continue
+		}
+
 		switch in.Type {
 		case EventMessage:
 			c.handleMessage(in)
@@ -144,6 +149,7 @@ func (c *Client) handleMessage(in IncomingMessage) {
 	payload.ClientNonce = in.ClientNonce
 
 	c.broadcastEvent(EventMessage, payload)
+	c.hub.NotifyActivity(c.ctx, c.uc, c.ChatID, payload)
 
 	// Extension point for notifications (badges + push, eventually): once
 	// you have a notifications table, create rows here for chat members
@@ -168,6 +174,7 @@ func (c *Client) handleEdit(in IncomingMessage) {
 	}
 
 	c.broadcastEvent(EventEdit, payload)
+	c.hub.NotifyActivity(c.ctx, c.uc, c.ChatID, nil)
 }
 
 func (c *Client) handlePin(in IncomingMessage, pin bool) {
@@ -224,6 +231,7 @@ func (c *Client) handleDelete(in IncomingMessage) {
 	}
 
 	c.broadcastEvent(EventDelete, &dtos.DeletePayload{MessageID: in.MessageID})
+	c.hub.NotifyActivity(c.ctx, c.uc, c.ChatID, nil)
 }
 
 func (c *Client) broadcastEvent(eventType Event, payload any) {

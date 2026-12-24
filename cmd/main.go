@@ -19,6 +19,7 @@ import (
 	"github.com/itzLilix/sessionzero-session-service/internal/infrastructure"
 	"github.com/itzLilix/sessionzero-session-service/internal/middleware"
 	"github.com/itzLilix/sessionzero-session-service/internal/usecase"
+	"github.com/itzLilix/sessionzero-shared/images"
 	"github.com/itzLilix/sessionzero-shared/jwt"
 	"github.com/joho/godotenv"
 	"github.com/rs/zerolog"
@@ -45,7 +46,11 @@ func main() {
 	cfg := config.Load()
 	psql := sq.StatementBuilder.PlaceholderFormat(sq.Dollar)
 
-	app := fiber.New()
+	app := fiber.New(fiber.Config{
+		// Fiber's 4 MB default is below MaxUploadSize; the extra megabyte leaves
+		// room for the multipart envelope.
+		BodyLimit: int(cfg.MaxUploadSize) + 1024*1024,
+	})
 	app.Use(cors.New(cors.Config{
 		AllowOrigins:     []string{"http://localhost:5173"},
 		AllowCredentials: true,
@@ -80,13 +85,14 @@ func main() {
 	campaignRepo := infrastructure.NewCampaignRepository(conn, psql)
 	chatRepo := infrastructure.NewChatRepository(conn, psql)
 	profileClient := infrastructure.NewHTTPProfileClient(cfg.ProfileServiceURL, cfg.InternalToken, cfg.ProfileServiceTimeout)
+	imageUploader := images.NewLocalImageUploader(cfg.UploadDir, cfg.PublicBaseURL, cfg.MaxUploadSize)
 	txManager := infrastructure.NewTxManager(conn)
 
 	gameSystemsUsecase := usecase.NewGameSystemsUsecase(gameSystemsRepo)
 	sessionUsecase := usecase.NewSessionUsecase(sessionRepo, campaignRepo, chatRepo, profileClient, profileClient, txManager)
 	campaignUsecase := usecase.NewCampaignUsecase(campaignRepo, sessionRepo, chatRepo, txManager)
 	characterUsecase := usecase.NewCharacterUsecase()
-	chatUsecase := usecase.NewChatUsecase(chatRepo, sessionRepo)
+	chatUsecase := usecase.NewChatUsecase(chatRepo, sessionRepo, profileClient, imageUploader, txManager)
 
 	v1 := app.Group("/v1")
 
@@ -97,7 +103,7 @@ func main() {
 	handlers.NewChatHandler(chatUsecase, rbacMiddleware, log.Logger, hub).RegisterRoutes(v1)
 	handlers.NewGameSystemsHandler(gameSystemsUsecase, log.Logger, rbacMiddleware).RegisterRoutes(v1)
 	handlers.NewSessionHandler(sessionUsecase, chatUsecase, rbacMiddleware, log.Logger, hub).RegisterRoutes(v1)
-	handlers.NewCampaignHandler(campaignUsecase, rbacMiddleware, log.Logger, hub).RegisterRoutes(v1)
+	handlers.NewCampaignHandler(campaignUsecase, chatUsecase, rbacMiddleware, log.Logger, hub).RegisterRoutes(v1)
 	handlers.NewCharacterHandler(characterUsecase, rbacMiddleware, log.Logger).RegisterRoutes(v1)
 
 	go func() {

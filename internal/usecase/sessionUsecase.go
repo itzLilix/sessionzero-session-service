@@ -287,7 +287,7 @@ func (uc *sessionUsecase) Create(ctx context.Context, in CreateSessionInput, v *
 		}
 		if in.CampaignID != "" {
 			tie := &infrastructure.TieSessionParams{CampaignID: in.CampaignID}
-			if err := tieSession(ctx, uc.campaignRepo, uc.chatRepo, s, tie); err != nil {
+			if err := tieSession(ctx, uc.campaignRepo, uc.chatRepo, s, tie, false); err != nil {
 				return err
 			}
 		}
@@ -388,7 +388,10 @@ func (uc *sessionUsecase) Delete(ctx context.Context, id string, v *entities.Vie
 	}
 
 	err = uc.txManager.WithTx(ctx, func(ctx context.Context) error {
-		if err := uc.chatRepo.RemoveFromCampaignChat(ctx, id); err != nil {
+		if err := uc.chatRepo.KeepCarriedChats(ctx, id); err != nil {
+			return err
+		}
+		if err := uc.chatRepo.RemoveFromCampaignChats(ctx, id); err != nil {
 			return err
 		}
 		return uc.repo.Delete(ctx, id)
@@ -554,7 +557,7 @@ func (uc *sessionUsecase) Join(ctx context.Context, sessionID string, v *entitie
 		if err := uc.repo.Join(ctx, sessionID, v.UserID); err != nil {
 			return err
 		}
-		return uc.chatRepo.SyncGeneralChatMembers(ctx, sessionID)
+		return uc.chatRepo.SyncChatMembers(ctx, sessionID)
 	})
 	if err != nil {
 		return mapRepoErr("join session tx", err)
@@ -605,7 +608,7 @@ func (uc *sessionUsecase) AddPlayers(ctx context.Context, sessionID string, play
 		if err := uc.repo.AddPlayers(ctx, sessionID, deduped); err != nil {
 			return err
 		}
-		return uc.chatRepo.SyncGeneralChatMembers(ctx, sessionID)
+		return uc.chatRepo.SyncChatMembers(ctx, sessionID)
 	})
 	if err != nil {
 		return mapRepoErr("add players", err)

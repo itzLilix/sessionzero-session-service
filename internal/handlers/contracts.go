@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/itzLilix/sessionzero-session-service/internal/entities"
+	"github.com/itzLilix/sessionzero-session-service/internal/handlers/chatws"
 	uc "github.com/itzLilix/sessionzero-session-service/internal/usecase"
 	"github.com/itzLilix/sessionzero-shared/dtos"
 )
@@ -72,7 +73,10 @@ type SessionUsecase interface {
 }
 
 type ChatUsecase interface {
-	ListForSession(ctx context.Context, sessionID string, v *entities.Viewer) ([]dtos.ChatSummary, error)
+	ListForSession(ctx context.Context, sessionID string, v *entities.Viewer) (*dtos.SessionChatsResponse, error)
+	CreateChat(ctx context.Context, in uc.CreateChatInput, v *entities.Viewer) (*dtos.ChatSummary, error)
+	ListChatAudience(ctx context.Context, chatID string) ([]string, error)
+	ListRoomAudience(ctx context.Context, sessionID string) ([]string, error)
 	ListMessages(ctx context.Context, in *uc.ListMessagesInput, v *entities.Viewer) (*dtos.MessagePage, error)
 	GetMessageById(ctx context.Context, chatID, messageId string, v *entities.Viewer) (*dtos.MessagePayload, error)
 	SendMessage(ctx context.Context, in uc.SendMessageInput, v *entities.Viewer) (*dtos.MessagePayload, error)
@@ -87,4 +91,5 @@ type ChatUsecase interface {
 // ChatConnections is the live side of the chats, implemented by chatws.Hub.
 type ChatConnections interface {
 	DropRevoked(ctx context.Context)
+	NotifyUsers(userIDs []string, chatID string, eventType chatws.Event, payload any)
 }

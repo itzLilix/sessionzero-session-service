@@ -46,6 +46,10 @@ const (
 	EventUnpin   Event = "unpin"
 	EventRead    Event = "read"
 	EventDelete  Event = "delete"
+
+	// Personal connections only, see user.go.
+	EventActivity     Event = "activity"
+	EventChatsChanged Event = "chats_changed"
 )
 
 // MarshalEvent builds the OutgoingEvent envelope bytes for a payload.

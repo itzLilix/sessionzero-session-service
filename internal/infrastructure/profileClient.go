@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -52,44 +53,51 @@ func (c *HTTPProfileClient) GetBriefs(ctx context.Context, ids []string) (map[st
 	if len(deduped) == 0 {
 		return map[string]dtos.UserBrief{}, nil
 	}
-	if len(deduped) > profileBatchCap {
-		return nil, fmt.Errorf("profile batch too large: %d (max %d)", len(deduped), profileBatchCap)
-	}
 
+	out := make(map[string]dtos.UserBrief, len(deduped))
+	for batch := range slices.Chunk(deduped, profileBatchCap) {
+		if err := c.fetchBriefs(ctx, batch, out); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// fetchBriefs adds the profiles of at most profileBatchCap users to out.
+func (c *HTTPProfileClient) fetchBriefs(ctx context.Context, ids []string, out map[string]dtos.UserBrief) error {
 	q := url.Values{}
-	q.Set("ids", strings.Join(deduped, ","))
+	q.Set("ids", strings.Join(ids, ","))
 	endpoint := c.baseURL + "/internal/briefs?" + q.Encode()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return nil, fmt.Errorf("build profile request: %w", err)
+		return fmt.Errorf("build profile request: %w", err)
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set(internalTokenHeader, c.internalToken)
 
 	resp, err := c.client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("call profile service: %w", err)
+		return fmt.Errorf("call profile service: %w", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("profile service returned %d", resp.StatusCode)
+		return fmt.Errorf("profile service returned %d", resp.StatusCode)
 	}
 
 	var briefs []dtos.UserBrief
 	if err := json.NewDecoder(resp.Body).Decode(&briefs); err != nil {
-		return nil, fmt.Errorf("decode profile response: %w", err)
+		return fmt.Errorf("decode profile response: %w", err)
 	}
 
-	out := make(map[string]dtos.UserBrief, len(briefs))
 	for _, b := range briefs {
 		if b.ID == "" {
 			continue
 		}
 		out[b.ID] = b
 	}
-	return out, nil
+	return nil
 }
 
 func (c *HTTPProfileClient) UpdateStats(ctx context.Context, stat map[string]int, statName dtos.UserStatName) error {

@@ -3,20 +3,27 @@ package usecase
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
 	"github.com/itzLilix/sessionzero-session-service/internal/entities"
 	"github.com/itzLilix/sessionzero-session-service/internal/infrastructure"
 	"github.com/itzLilix/sessionzero-shared/dtos"
+	"github.com/rs/zerolog/log"
 )
 
 type chatUsecase struct{
 	chatRepo ChatRepository
 	sessionRepo SessionRepository
+	profile ProfileClient
+	images ImageUploader
+	txManager infrastructure.TxManager
 }
 
-func NewChatUsecase(chatRepo ChatRepository, sessionRepo SessionRepository) *chatUsecase { return &chatUsecase{chatRepo: chatRepo, sessionRepo: sessionRepo} }
+func NewChatUsecase(chatRepo ChatRepository, sessionRepo SessionRepository, profile ProfileClient, images ImageUploader, txManager infrastructure.TxManager) *chatUsecase {
+	return &chatUsecase{chatRepo: chatRepo, sessionRepo: sessionRepo, profile: profile, images: images, txManager: txManager}
+}
 
 type ListChatsInput struct {
 	RoomID string
@@ -88,7 +95,7 @@ func (uc *chatUsecase) requireWritable(ctx context.Context, chatID, userID strin
 	return nil
 }
 
-func (uc *chatUsecase) ListForSession(ctx context.Context, sessionID string, v *entities.Viewer) ([]dtos.ChatSummary, error) {
+func (uc *chatUsecase) ListForSession(ctx context.Context, sessionID string, v *entities.Viewer) (*dtos.SessionChatsResponse, error) {
 	if !v.IsAuthenticated() {
 		return nil, ErrUnauthorized
 	}
@@ -118,7 +125,29 @@ func (uc *chatUsecase) ListForSession(ctx context.Context, sessionID string, v *
 	if items == nil {
 		items = []dtos.ChatSummary{}
 	}
-	return items, nil
+
+	roomUsers, err := uc.chatRepo.ListRoomUsers(ctx, sessionID)
+	if err != nil {
+		return nil, mapRepoErr("list room users", err)
+	}
+	chatIDs := make([]string, len(items))
+	for i, c := range items {
+		chatIDs[i] = c.ID
+	}
+	chatUsers, err := uc.chatRepo.ListChatUsers(ctx, chatIDs)
+	if err != nil {
+		return nil, mapRepoErr("list chat users", err)
+	}
+
+	// Names are worth less than the chats themselves.
+	users, err := uc.profile.GetBriefs(ctx, slices.Concat(roomUsers, chatUsers))
+	if err != nil {
+		log.Error().Err(err).Msg("chat users not loaded; returning an empty map")
+	}
+	if users == nil {
+		users = map[string]dtos.UserBrief{}
+	}
+	return &dtos.SessionChatsResponse{Chats: items, Participants: roomUsers, Users: users}, nil
 }
 
 func (uc *chatUsecase) ListMessages(ctx context.Context, in *ListMessagesInput, v *entities.Viewer) (*dtos.MessagePage, error) {

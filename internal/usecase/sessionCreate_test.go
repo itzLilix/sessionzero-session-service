@@ -71,8 +71,8 @@ func TestCreateSession_TiedAndPublished(t *testing.T) {
 	d.campaigns.EXPECT().TieSession(mock.Anything, mock.MatchedBy(func(p *infrastructure.TieSessionParams) bool {
 		return p.CampaignID == "c1" && p.SessionID == "s1"
 	})).Return(nil)
-	d.chats.EXPECT().RetireSessionChat(mock.Anything, "s1").Return(nil)
-	d.chats.EXPECT().SyncGeneralChatMembers(mock.Anything, "s1").Return(nil)
+	d.chats.EXPECT().MoveSessionChats(mock.Anything, "s1", "c1", false).Return(nil)
+	d.chats.EXPECT().SyncChatMembers(mock.Anything, "s1").Return(nil)
 	d.sessions.EXPECT().UpdateStatus(mock.Anything, "s1", dtos.Published).Return(nil)
 	d.sessions.EXPECT().GetByID(mock.Anything, "s1").Return(final, nil)
 	d.sessions.EXPECT().CountMasterStat(mock.Anything, "m1").Return(3, nil)

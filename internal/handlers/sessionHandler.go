@@ -1,10 +1,12 @@
 package handlers
 
 import (
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/itzLilix/sessionzero-session-service/internal/entities"
+	"github.com/itzLilix/sessionzero-session-service/internal/handlers/chatws"
 	"github.com/itzLilix/sessionzero-session-service/internal/middleware"
 	"github.com/itzLilix/sessionzero-session-service/internal/usecase"
 	"github.com/itzLilix/sessionzero-shared/dtos"
@@ -365,11 +367,14 @@ func (h *sessionHandler) edit(c fiber.Ctx) error {
 // @Router       /v1/sessions/{id} [delete]
 func (h *sessionHandler) delete(c fiber.Ctx) error {
 	id := c.Params("id")
+	// Before the change, while it still covers the whole campaign.
+	audience := roomAudience(c, h.chatUC, h.log, id)
 	if err := h.uc.Delete(c.Context(), id, entities.BuildViewerFromCtx(c)); err != nil {
 		h.log.Error().Err(err).Str("sessionId", id).Msg("delete session failed")
 		return handleErr(c, err)
 	}
 	h.conns.DropRevoked(c.Context())
+	notifyChatsChanged(h.conns, audience)
 	return c.SendStatus(fiber.StatusNoContent)
 }
 
@@ -661,12 +666,63 @@ func (h *sessionHandler) listChats(c fiber.Ctx) error {
 		h.log.Error().Err(err).Msg("list session chats failed")
 		return handleErr(c, err)
 	}
-	if items == nil {
-		items = []dtos.ChatSummary{}
-	}
 	return c.Status(fiber.StatusOK).JSON(items)
 }
 
+// CreateChatRequest comes as JSON or, to attach a "picture" file to a group, as
+// multipart/form-data with memberIds repeated.
+type CreateChatRequest struct {
+	Kind      string   `json:"kind" form:"kind"`
+	Title     string   `json:"title,omitempty" form:"title"` // groups only
+	MemberIDs []string `json:"memberIds" form:"memberIds"`   // without the creator; one for a direct chat
+}
+
+// @Summary      Create a group chat or open a direct one
+// @Description  Opening a direct chat that already exists returns it.
+// @Tags         chats
+// @Accept       json
+// @Accept       mpfd
+// @Produce      json
+// @Param        id       path      string             true   "Session ID"
+// @Param        body     body      CreateChatRequest  true   "Chat"
+// @Success      201  {object} dtos.ChatSummary
+// @Failure      400  {object} ErrorResponse
+// @Failure      401  {object} ErrorResponse
+// @Failure      403  {object} ErrorResponse
+// @Failure      404  {object} ErrorResponse
+// @Security     CookieAuth
+// @Router       /v1/sessions/{id}/chats [post]
 func (h *sessionHandler) createChat(c fiber.Ctx) error {
-	return c.SendStatus(fiber.StatusNotImplemented)
+	var req CreateChatRequest
+	if err := c.Bind().Body(&req); err != nil {
+		h.log.Warn().Err(err).Msg("invalid create chat body")
+		return handleErr(c, usecase.ErrInvalidData)
+	}
+	in := usecase.CreateChatInput{
+		SessionID: c.Params("id"),
+		Kind:      dtos.ChatKind(req.Kind),
+		Title:     req.Title,
+		MemberIDs: req.MemberIDs,
+	}
+	if strings.HasPrefix(c.Get(fiber.HeaderContentType), fiber.MIMEMultipartForm) {
+		if file, err := c.FormFile("picture"); err == nil {
+			in.Picture = file
+		}
+	}
+
+	chat, err := h.chatUC.CreateChat(c.Context(), in, entities.BuildViewerFromCtx(c))
+	if err != nil {
+		h.log.Error().Err(err).Str("sessionId", in.SessionID).Msg("create chat failed")
+		return handleErr(c, err)
+	}
+
+	// A direct chat shows up on the other side with its first message.
+	if chat.Kind == dtos.ChatGroupKind {
+		members, err := h.chatUC.ListChatAudience(c.Context(), chat.ID)
+		if err != nil {
+			h.log.Error().Err(err).Str("chat_id", chat.ID).Msg("group members not notified")
+		}
+		h.conns.NotifyUsers(members, chat.ID, chatws.EventChatsChanged, nil)
+	}
+	return c.Status(fiber.StatusCreated).JSON(chat)
 }

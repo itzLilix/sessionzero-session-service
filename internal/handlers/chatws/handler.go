@@ -56,6 +56,20 @@ func RegisterRoutes(app fiber.Router, hub *Hub, uc Usecase, rbac middleware.RBAC
 		},
 	}
 
+	app.Get("/ws/me", rbac.Protected(), func(c fiber.Ctx) error {
+		if !websocket.IsWebSocketUpgrade(c) {
+			return fiber.ErrUpgradeRequired
+		}
+		c.Locals("viewer", entities.BuildViewerFromCtx(c))
+		return c.Next()
+	}, websocket.New(func(conn *websocket.Conn) {
+		viewer, ok := conn.Locals("viewer").(*entities.Viewer)
+		if !ok || !viewer.IsAuthenticated() {
+			return
+		}
+		ServeUser(hub, conn, viewer)
+	}, cfg))
+
 	app.Get("/ws/chats/:chatID", websocket.New(func(conn *websocket.Conn) {
 		chatID, _ := conn.Locals("chatID").(string)
 		viewer, _ := conn.Locals("viewer").(*entities.Viewer)

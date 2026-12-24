@@ -58,12 +58,6 @@ func (h *chatHandler) RegisterRoutes(app fiber.Router) {
 
 // --- request types ----------------------------------------------------------
 
-type CreateChatRequest struct {
-	Kind      dtos.ChatKind   `json:"kind"`
-	Title     *string  `json:"title,omitempty"`// groups only
-	MemberIDs []string `json:"memberIds,omitempty"`
-}
-
 type UpdateChatRequest struct {
 	Title      *string `json:"title,omitempty"`
 	PictureURL *string `json:"pictureUrl,omitempty"`
@@ -169,6 +163,7 @@ func (h *chatHandler) sendMessage(c fiber.Ctx) error {
 	if err := h.hub.PublishEvent(chatID, chatws.EventMessage, payload); err != nil {
 		h.log.Error().Err(err).Str("chat_id", chatID).Msg("failed to publish message event")
 	}
+	h.hub.NotifyActivity(c.Context(), h.uc, chatID, payload)
  
 	return c.Status(fiber.StatusCreated).JSON(payload)
 }

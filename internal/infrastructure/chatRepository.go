@@ -113,21 +113,6 @@ func (r *chatRepository) InitGeneralChat(ctx context.Context, roomID string, sco
 	return nil
 }
 
-func (r *chatRepository) RetireSessionChat(ctx context.Context, sessionID string) error {
-	query, args, err := r.psql.
-		Update("chats").
-		Set("archived_at", sq.Expr("NOW()")).
-		Where(sq.Eq{"session_id": sessionID}).
-		ToSql()
-	if err != nil {
-		return fmt.Errorf("build archive general chat query: %w", err)
-	}
-	if _, err := execFromCtx(ctx, r.db).Exec(ctx, query, args...); err != nil {
-		return fmt.Errorf("archive general chat: %w", err)
-	}
-	return nil
-}
-
 func (r *chatRepository) ListSessionChats(ctx context.Context, sessionID, userID string) ([]dtos.ChatSummary, error) {
 	query, args, err := r.psql.
 		Select(
@@ -151,7 +136,7 @@ func (r *chatRepository) ListSessionChats(ctx context.Context, sessionID, userID
 			LIMIT 1
 		) lm ON true`).
 		Where(sq.Expr(`
-			(
+			((
 				c.session_id = ? AND c.archived_at IS NULL
 				AND EXISTS (SELECT 1 FROM chat_members cm WHERE cm.chat_id = c.id AND cm.user_id = ?)
 			)
@@ -178,9 +163,12 @@ func (r *chatRepository) ListSessionChats(ctx context.Context, sessionID, userID
 						)
 					)
 				)
-			)`,
+			))`,
 			sessionID, userID, userID, userID,
 		)).
+		// A direct chat stays out of the other side's list until it is used.
+		Where(`(c.kind <> 'direct' OR c.last_message_at IS NOT NULL
+			OR c.created_by IS NULL OR c.created_by = ?)`, userID).
 		OrderBy("COALESCE(c.last_message_at, c.created_at) DESC").
 		ToSql()
 	if err != nil {
@@ -340,8 +328,14 @@ func (r *chatRepository) CanAccessChat(ctx context.Context, chatID, userID strin
 	return true, nil
 }
 
+// writableChat is false for an archived chat and for a direct chat one side of
+// which has left: both are read-only.
+const writableChat = `(c.archived_at IS NULL AND (
+	c.kind <> 'direct' OR (SELECT COUNT(*) FROM chat_members WHERE chat_id = c.id) = 2
+))`
+
 // CanWrite reports whether the user may change anything in the chat: they have
-// to be its member, and an archived chat is read-only.
+// to be its member, and the chat must not be read-only.
 func (r *chatRepository) CanWrite(ctx context.Context, chatID, userID string) (bool, error) {
 	var ok bool
 	err := execFromCtx(ctx, r.db).QueryRow(ctx, `
@@ -349,7 +343,7 @@ func (r *chatRepository) CanWrite(ctx context.Context, chatID, userID string) (b
 			SELECT 1
 			FROM chat_members cm
 			JOIN chats c ON c.id = cm.chat_id
-			WHERE cm.chat_id = $1 AND cm.user_id = $2 AND c.archived_at IS NULL
+			WHERE cm.chat_id = $1 AND cm.user_id = $2 AND `+writableChat+`
 		)
 	`, chatID, userID).Scan(&ok)
 	if err != nil {
@@ -765,64 +759,6 @@ func (r *chatRepository) AddMembers(ctx context.Context, chatID string, userIDs 
 	return nil
 }
 
-// SyncGeneralChatMembers adds every active player of the session to the general
-// chat currently in effect for it: the campaign's while tied, its own otherwise.
-// It only adds, existing rows keep their role. Call it after anything that
-// changes the session's players or which chat is in effect.
-func (r *chatRepository) SyncGeneralChatMembers(ctx context.Context, sessionID string) error {
-	_, err := execFromCtx(ctx, r.db).Exec(ctx, `
-		INSERT INTO chat_members (chat_id, user_id, role)
-		SELECT c.id, sp.player_id, 'member'
-		FROM session_players sp
-		LEFT JOIN campaign_sessions cs ON cs.session_id = sp.session_id
-		JOIN chats c ON c.kind = 'general' AND (
-			c.campaign_id = cs.campaign_id
-			OR (cs.campaign_id IS NULL AND c.session_id = sp.session_id AND c.archived_at IS NULL)
-		)
-		WHERE sp.session_id = $1 AND sp.status = 'active'
-		ON CONFLICT (chat_id, user_id) DO NOTHING
-	`, sessionID)
-	if err != nil {
-		return fmt.Errorf("sync general chat members: %w", err)
-	}
-	return nil
-}
-
-// RemoveFromCampaignChat drops the session's players from its campaign's general
-// chat, keeping those active in another session of that campaign and anyone with
-// a role above member. A session outside any campaign is a no-op. Must run in a
-// transaction, before the session is untied or deleted.
-func (r *chatRepository) RemoveFromCampaignChat(ctx context.Context, sessionID string) error {
-	db := execFromCtx(ctx, r.db)
-
-	// Join locks this row too, so nobody can take a seat until we commit.
-	if _, err := db.Exec(ctx, "SELECT 1 FROM sessions WHERE id = $1 FOR UPDATE", sessionID); err != nil {
-		return fmt.Errorf("lock session: %w", err)
-	}
-
-	_, err := db.Exec(ctx, `
-		DELETE FROM chat_members cm
-		USING campaign_sessions cs, chats c, session_players sp
-		WHERE cs.session_id = $1
-		  AND c.campaign_id = cs.campaign_id AND c.kind = 'general'
-		  AND sp.session_id = cs.session_id
-		  AND cm.chat_id = c.id AND cm.user_id = sp.player_id AND cm.role = 'member'
-		  AND NOT EXISTS (
-			SELECT 1
-			FROM campaign_sessions other
-			JOIN session_players osp ON osp.session_id = other.session_id
-			WHERE other.campaign_id = cs.campaign_id
-			  AND other.session_id <> cs.session_id
-			  AND osp.player_id = cm.user_id
-			  AND osp.status = 'active'
-		  )
-	`, sessionID)
-	if err != nil {
-		return fmt.Errorf("remove from campaign chat: %w", err)
-	}
-	return nil
-}
-
 func (r *chatRepository) GetPermissions(ctx context.Context, chatID, userID string) (*dtos.ChatPermissions, error) {
 	// Owner rows never exist in chat_role_permissions by design (the
 	// schema seeds admin+member only) — cm.role = 'owner' short-circuits
@@ -834,9 +770,9 @@ func (r *chatRepository) GetPermissions(ctx context.Context, chatID, userID stri
 	query, args, err := r.psql.
 		Select(
 			"cm.role",
-			"cm.role = 'owner' OR COALESCE(crp.can_send_messages, TRUE)",
-			"cm.role = 'owner' OR COALESCE(crp.can_send_files, TRUE)",
-			"cm.role = 'owner' OR COALESCE(crp.can_pin_messages, TRUE)",
+			writableChat+" AND (cm.role = 'owner' OR COALESCE(crp.can_send_messages, TRUE))",
+			writableChat+" AND (cm.role = 'owner' OR COALESCE(crp.can_send_files, TRUE))",
+			writableChat+" AND (cm.role = 'owner' OR COALESCE(crp.can_pin_messages, TRUE))",
 			"cm.role = 'owner' OR COALESCE(crp.can_change_info, FALSE)",
 			"cm.role = 'owner' OR COALESCE(crp.can_add_members, FALSE)",
 			"cm.role = 'owner' OR COALESCE(crp.can_remove_members, FALSE)",
@@ -845,6 +781,7 @@ func (r *chatRepository) GetPermissions(ctx context.Context, chatID, userID stri
 			"cm.role = 'owner' OR COALESCE(crp.can_manage_permissions, FALSE)",
 		).
 		From("chat_members cm").
+		Join("chats c ON c.id = cm.chat_id").
 		LeftJoin("chat_role_permissions crp ON crp.chat_id = cm.chat_id AND crp.role = cm.role").
 		Where(sq.Eq{"cm.chat_id": chatID, "cm.user_id": userID}).
 		ToSql()

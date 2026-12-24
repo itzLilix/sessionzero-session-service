@@ -14,7 +14,7 @@ const testChatID = "3f2b8c1e-5d4a-4c7b-9e21-0a1b2c3d4e5f"
 
 func newChatUC(t *testing.T) (*chatUsecase, *MockChatRepository) {
 	repo := NewMockChatRepository(t)
-	return NewChatUsecase(repo, NewMockSessionRepository(t)), repo
+	return NewChatUsecase(repo, NewMockSessionRepository(t), NewMockProfileClient(t), NewMockImageUploader(t), &fakeTx{}), repo
 }
 
 func TestCanAccessChat_FollowsRepository(t *testing.T) {

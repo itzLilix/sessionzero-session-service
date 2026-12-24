@@ -46,6 +46,7 @@ func TestMembershipFollowsSessionsAndCampaigns(t *testing.T) {
 	profile, broker := NewMockProfileClient(t), NewMockProfileBroker(t)
 	profile.EXPECT().GetBriefs(mock.Anything, []string{vera.UserID}).
 		Return(map[string]dtos.UserBrief{vera.UserID: {ID: vera.UserID}}, nil)
+	profile.EXPECT().GetBriefs(mock.Anything, mock.Anything).Return(nil, nil) // names on the chat page
 	broker.EXPECT().UpdateStats(mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 
 	psql := sq.StatementBuilder.PlaceholderFormat(sq.Dollar)
@@ -55,7 +56,7 @@ func TestMembershipFollowsSessionsAndCampaigns(t *testing.T) {
 	tx := infrastructure.NewTxManager(db)
 	sessions := NewSessionUsecase(sessionRepo, campaignRepo, chatRepo, profile, broker, tx)
 	campaigns := NewCampaignUsecase(campaignRepo, sessionRepo, chatRepo, tx)
-	chats := NewChatUsecase(chatRepo, sessionRepo)
+	chats := NewChatUsecase(chatRepo, sessionRepo, profile, NewMockImageUploader(t), tx)
 
 	var systemID string
 	require.NoError(t, db.QueryRow(ctx, "SELECT id FROM game_systems LIMIT 1").Scan(&systemID))
@@ -77,8 +78,9 @@ func TestMembershipFollowsSessionsAndCampaigns(t *testing.T) {
 		t.Helper()
 		var chatID string
 		for _, v := range viewers {
-			list, err := chats.ListForSession(ctx, sessionID, v)
+			page, err := chats.ListForSession(ctx, sessionID, v)
 			require.NoError(t, err)
+			list := page.Chats
 			require.Len(t, list, 1)
 			assert.Equal(t, campaign, list[0].CampaignID != nil, "chat scope")
 			canSend, err := chatRepo.GetSendPermission(ctx, list[0].ID, v.UserID)

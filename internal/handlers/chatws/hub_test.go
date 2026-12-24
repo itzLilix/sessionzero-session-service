@@ -43,3 +43,23 @@ func TestDropRevoked(t *testing.T) {
 	hub.Publish("chat", []byte("again"))
 	assert.Equal(t, []byte("again"), <-stays.send)
 }
+
+func TestNotifyUsers(t *testing.T) {
+	hub := NewHub(zerolog.Nop())
+	go hub.Run()
+	connect := func(userID string) *Client {
+		c := &Client{hub: hub, personal: true, send: make(chan []byte, 2), ChatID: userRoom(userID), viewer: &entities.Viewer{UserID: userID}}
+		hub.register <- c
+		return c
+	}
+	phone, laptop, stranger := connect("anna"), connect("anna"), connect("boris")
+
+	hub.DropRevoked(context.Background()) // personal connections have no chat to lose
+	hub.NotifyUsers([]string{"anna", "offline"}, "chat", EventChatsChanged, nil)
+	hub.NotifyUsers([]string{"boris"}, "other", EventChatsChanged, nil)
+
+	want := `{"type":"chats_changed","chatId":"chat","payload":null}`
+	assert.JSONEq(t, want, string(<-phone.send))
+	assert.JSONEq(t, want, string(<-laptop.send))
+	assert.Contains(t, string(<-stranger.send), "other")
+}

@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"mime/multipart"
 
 	"github.com/itzLilix/sessionzero-session-service/internal/entities"
 	"github.com/itzLilix/sessionzero-session-service/internal/infrastructure"
@@ -14,6 +15,10 @@ type ProfileClient interface {
 
 type ProfileBroker interface {
 	UpdateStats(ctx context.Context, stat map[string]int, statName dtos.UserStatName) error
+}
+
+type ImageUploader interface {
+	Upload(file *multipart.FileHeader, subdir string) (string, error)
 }
 
 type GameSystemsRepository interface {
@@ -91,7 +96,16 @@ type CampaignRepository interface {
 
 type ChatRepository interface {
 	InitGeneralChat(ctx context.Context, sessionID string, scope dtos.SessionType) error
-	RetireSessionChat(ctx context.Context, sessionID string) error
+	LockSession(ctx context.Context, sessionID string) error
+	ListRoomUsers(ctx context.Context, sessionID string) ([]string, error)
+	ListMemberIDs(ctx context.Context, chatID string) ([]string, error)
+	ListChatUsers(ctx context.Context, chatIDs []string) ([]string, error)
+	CreateGroupChat(ctx context.Context, p *infrastructure.CreateGroupChatParams) (string, error)
+	OpenDirectChat(ctx context.Context, sessionID, userID, otherID string) (string, error)
+	GetSessionChat(ctx context.Context, sessionID, chatID, userID string) (*dtos.ChatSummary, error)
+	MoveSessionChats(ctx context.Context, sessionID, campaignID string, carry bool) error
+	RestoreSessionChats(ctx context.Context, sessionID string) error
+	KeepCarriedChats(ctx context.Context, sessionID string) error
 	ListSessionChats(ctx context.Context, sessionID, userID string) ([]dtos.ChatSummary, error)
 	CanAccessChat(ctx context.Context, chatID, userID string) (bool, error)
 	CanWrite(ctx context.Context, chatID, userID string) (bool, error)
@@ -101,8 +115,9 @@ type ChatRepository interface {
 	GetMessageByID(ctx context.Context, chatID, messageID string) (*dtos.MessagePayload, error)
 	ListMessages(ctx context.Context, p *infrastructure.ListMessagesParams) ([]dtos.MessagePayload, error)
 	AddMembers(ctx context.Context, chatID string, userIDs []string) error
-	SyncGeneralChatMembers(ctx context.Context, sessionID string) error
-	RemoveFromCampaignChat(ctx context.Context, sessionID string) error
+	SyncChatMembers(ctx context.Context, sessionID string) error
+	RemoveFromCampaignChats(ctx context.Context, sessionID string) error
+	RemovePlayerFromChats(ctx context.Context, sessionID, playerID string) error
 	GetPermissions(ctx context.Context, chatID, userID string) (*dtos.ChatPermissions, error)
 	GetMessageOwner(ctx context.Context, chatID, messageID string) (string, error)
 	EditMessage(ctx context.Context, in *infrastructure.EditMessageParams) (*dtos.MessagePayload, error)

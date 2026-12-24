@@ -109,6 +109,9 @@ func (h *Hub) DropRevoked(ctx context.Context) {
 	reply := make(chan []*Client, 1)
 	h.snapshot <- reply
 	for _, c := range <-reply {
+		if c.personal {
+			continue
+		}
 		allowed, err := c.uc.CanAccessChat(ctx, c.ChatID, c.viewer)
 		if err != nil {
 			h.log.Error().Err(err).Str("user_id", c.viewer.UserID).Str("chat_id", c.ChatID).Msg("chatws: access recheck failed")
