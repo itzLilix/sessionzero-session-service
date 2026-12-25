@@ -65,9 +65,9 @@ func (h *Hub) NotifyActivity(ctx context.Context, uc Audience, chatID string, ms
 	if msg != nil {
 		payload = &dtos.ChatActivityPayload{
 			LastMessage: dtos.ChatLastMessage{
-				SenderID:      msg.SenderID,
-				Body:          &msg.Body,
-				HasAttachment: len(msg.Attachments) > 0,
+				SenderID:    msg.SenderID,
+				Body:        &msg.Body,
+				Attachments: dtos.SummarizeAttachments(msg.Attachments),
 			},
 			LastMessageAt: msg.CreatedAt,
 		}

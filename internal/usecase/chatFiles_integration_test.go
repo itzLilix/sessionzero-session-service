@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/itzLilix/sessionzero-session-service/internal/entities"
 	"github.com/itzLilix/sessionzero-session-service/internal/infrastructure"
@@ -208,5 +209,84 @@ func TestFilesMediaDetails(t *testing.T) {
 	assert.Nil(t, got[1].Width, "audio has none")
 	for _, a := range got[2:] {
 		assert.Nil(t, a.DurationMs, a.FileName)
+	}
+}
+
+func TestFilesAbandonedAreDeleted(t *testing.T) {
+	f, ctx := newRoomFixture(t), context.Background()
+	session := f.session("", f.anna, f.boris)
+	chat, gone := f.group(session, f.anna, f.boris), f.group(session, f.anna, f.boris)
+
+	sent, unsent := f.upload(chat, "sent", "a", f.anna), f.upload(chat, "unsent", "a", f.anna)
+	orphan := f.upload(gone, "orphan", "a", f.anna)
+	_, err := f.sendFiles(chat, "", f.anna, sent.ID)
+	require.NoError(t, err)
+	_, err = f.sendFiles(gone, "", f.anna, orphan.ID)
+	require.NoError(t, err)
+	_, err = f.db.Exec(ctx, "DELETE FROM chats WHERE id = $1", gone)
+	require.NoError(t, err)
+	_, err = f.files.Save("not-ours.txt", strings.NewReader("a"))
+	require.NoError(t, err)
+
+	deleted, err := f.chats.DeleteAbandonedFiles(ctx, time.Now().Add(-time.Hour))
+	require.NoError(t, err)
+	assert.Zero(t, deleted, "too recent")
+	assert.True(t, f.stored(unsent.ID))
+
+	deleted, err = f.chats.DeleteAbandonedFiles(ctx, time.Now().Add(time.Hour))
+	require.NoError(t, err)
+	assert.Equal(t, 2, deleted)
+	assert.True(t, f.stored(sent.ID))
+	assert.True(t, f.stored("not-ours.txt"))
+	assert.False(t, f.stored(unsent.ID))
+	assert.False(t, f.stored(orphan.ID))
+	_, err = f.sendFiles(chat, "", f.anna, unsent.ID)
+	assert.ErrorIs(t, err, ErrInvalidData)
+	assert.NoError(t, f.open(chat, sent.ID, f.boris))
+}
+
+func TestFilesSummary(t *testing.T) {
+	f, ctx := newRoomFixture(t), context.Background()
+	session := f.session("", f.anna, f.boris)
+	chat := f.group(session, f.anna, f.boris)
+
+	for _, tc := range []struct {
+		names []string
+		want  *dtos.AttachmentSummary
+	}{
+		{nil, nil},
+		{[]string{"map.png"}, &dtos.AttachmentSummary{Count: 1, Kind: "image", FileName: "map.png"}},
+		{[]string{"a.png", "b.jpg"}, &dtos.AttachmentSummary{Count: 2, Kind: "image"}},
+		{[]string{"a.png", "b.mp3"}, &dtos.AttachmentSummary{Count: 2, Kind: "file"}},
+		{[]string{"rules.pdf"}, &dtos.AttachmentSummary{Count: 1, Kind: "file", FileName: "rules.pdf"}},
+	} {
+		var ids []string
+		for _, name := range tc.names {
+			ids = append(ids, f.upload(chat, name, "a", f.anna).ID)
+		}
+		msg, err := f.sendFiles(chat, "text", f.anna, ids...)
+		require.NoError(t, err)
+		assert.Equal(t, tc.want, dtos.SummarizeAttachments(msg.Attachments), tc.names)
+
+		chats, err := f.chats.ListForSession(ctx, session, f.boris)
+		require.NoError(t, err)
+		found := false
+		for _, c := range chats.Chats {
+			if c.ID == chat {
+				found = true
+				assert.Equal(t, tc.want, c.LastMessage.Attachments, tc.names)
+			}
+		}
+		assert.True(t, found)
+
+		reply, err := f.chats.SendMessage(ctx, SendMessageInput{ChatID: chat, Body: "reply", ReplyToID: &msg.ID}, f.boris)
+		require.NoError(t, err)
+		assert.Equal(t, tc.want, reply.ReplyTo.Attachments, tc.names)
+		single, err := f.chats.GetMessageById(ctx, chat, reply.ID, f.anna)
+		require.NoError(t, err)
+		assert.Equal(t, tc.want, single.ReplyTo.Attachments, tc.names)
+		page, err := f.chats.ListMessages(ctx, &ListMessagesInput{ChatID: chat}, f.anna)
+		require.NoError(t, err)
+		assert.Equal(t, tc.want, page.Messages[0].ReplyTo.Attachments, tc.names)
 	}
 }

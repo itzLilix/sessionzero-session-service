@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"io"
+	"time"
 	"mime/multipart"
 
 	"github.com/itzLilix/sessionzero-session-service/internal/entities"
@@ -27,6 +28,7 @@ type FileStorage interface {
 	Save(key string, src io.Reader) (int64, error)
 	Open(key string) (io.ReadSeekCloser, error)
 	Delete(key string) error
+	ListOlder(before time.Time) ([]string, error)
 }
 
 type GameSystemsRepository interface {
@@ -134,5 +136,7 @@ type ChatRepository interface {
 	DeleteMessage(ctx context.Context, chatID, messageID string) ([]string, error)
 	AddAttachment(ctx context.Context, p *infrastructure.AddAttachmentParams) error
 	GetSentAttachment(ctx context.Context, chatID, fileID string) (*dtos.Attachment, error)
+	DeleteUnsentAttachments(ctx context.Context, before time.Time) error
+	ListKnownAttachments(ctx context.Context, ids []string) ([]string, error)
 	DeleteUnsentAttachment(ctx context.Context, chatID, fileID, uploaderID string) error
 }

@@ -7,7 +7,9 @@ import (
 	"io"
 	"net/http"
 	"path"
+	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/google/uuid"
@@ -137,6 +139,39 @@ func (uc *chatUsecase) DiscardFile(ctx context.Context, chatID, fileID string, v
 		return errors.Join(err, ErrInternal)
 	}
 	return nil
+}
+
+// DeleteAbandonedFiles deletes the files uploaded before the given time that
+// belong to no message: they were not sent, or their chat is gone. It returns
+// their number.
+func (uc *chatUsecase) DeleteAbandonedFiles(ctx context.Context, before time.Time) (int, error) {
+	if err := uc.chatRepo.DeleteUnsentAttachments(ctx, before); err != nil {
+		return 0, err
+	}
+	keys, err := uc.files.ListOlder(before)
+	if err != nil {
+		return 0, err
+	}
+	// Anything else was not put there by us.
+	keys = slices.DeleteFunc(keys, func(key string) bool { return uuid.Validate(key) != nil })
+
+	deleted := 0
+	for batch := range slices.Chunk(keys, 1000) {
+		known, err := uc.chatRepo.ListKnownAttachments(ctx, batch)
+		if err != nil {
+			return deleted, err
+		}
+		for _, key := range batch {
+			if slices.Contains(known, key) {
+				continue
+			}
+			if err := uc.files.Delete(key); err != nil {
+				return deleted, err
+			}
+			deleted++
+		}
+	}
+	return deleted, nil
 }
 
 func (uc *chatUsecase) requireCanSendFiles(ctx context.Context, chatID, userID string) error {

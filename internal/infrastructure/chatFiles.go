@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/itzLilix/sessionzero-shared/dtos"
 	"github.com/jackc/pgx/v5"
@@ -89,4 +90,53 @@ func attachToMessage(ctx context.Context, tx pgx.Tx, messageID string, in *SaveM
 		attachments = append(attachments, a)
 	}
 	return attachments, nil
+}
+
+// attachmentSummary is an expression giving the dtos.AttachmentSummary of the
+// message with this id, or NULL if it has no files.
+func attachmentSummary(messageID string) string {
+	return `(
+		SELECT jsonb_build_object(
+			'count', COUNT(*),
+			'kind', CASE WHEN COUNT(DISTINCT k.kind) = 1 THEN MIN(k.kind) ELSE 'file' END,
+			'fileName', CASE WHEN COUNT(*) = 1 THEN MIN(ma.name) END
+		)
+		FROM message_attachments ma
+		CROSS JOIN LATERAL (
+			SELECT CASE
+				WHEN split_part(ma.mime_type, '/', 1) IN ('image', 'video', 'audio')
+				THEN split_part(ma.mime_type, '/', 1)
+				ELSE 'file'
+			END AS kind
+		) k
+		WHERE ma.message_id = ` + messageID + `
+		HAVING COUNT(*) > 0
+	)`
+}
+
+// DeleteUnsentAttachments forgets the files uploaded before the given time that
+// no message carries.
+func (r *chatRepository) DeleteUnsentAttachments(ctx context.Context, before time.Time) error {
+	_, err := execFromCtx(ctx, r.db).Exec(ctx, `
+		DELETE FROM message_attachments WHERE message_id IS NULL AND created_at < $1
+	`, before)
+	if err != nil {
+		return fmt.Errorf("delete unsent attachments: %w", err)
+	}
+	return nil
+}
+
+// ListKnownAttachments tells which of the ids are those of attachments.
+func (r *chatRepository) ListKnownAttachments(ctx context.Context, ids []string) ([]string, error) {
+	rows, err := execFromCtx(ctx, r.db).Query(ctx, `
+		SELECT id::text FROM message_attachments WHERE id = ANY($1::uuid[])
+	`, ids)
+	if err != nil {
+		return nil, fmt.Errorf("list known attachments: %w", err)
+	}
+	known, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("list known attachments: %w", err)
+	}
+	return known, nil
 }

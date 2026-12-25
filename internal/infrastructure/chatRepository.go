@@ -120,7 +120,7 @@ func (r *chatRepository) ListSessionChats(ctx context.Context, sessionID, userID
 			"c.title", "c.picture_url", 
 			"c.last_message_at", "c.created_at",
 			"c.dm_user_low", "c.dm_user_high",
-			"lm.sender_id", "lm.body", "lm.has_attachment",
+			"lm.sender_id", "lm.body", "lm.attachments",
 		).
 		Prefix(`WITH scope AS (SELECT campaign_id FROM campaign_sessions WHERE session_id = ?)`, sessionID).
 		From("chats c").
@@ -129,7 +129,7 @@ func (r *chatRepository) ListSessionChats(ctx context.Context, sessionID, userID
 			SELECT
 				m.sender_id,
 				m.body,
-				EXISTS (SELECT 1 FROM message_attachments ma WHERE ma.message_id = m.id) AS has_attachment
+				` + attachmentSummary("m.id") + ` AS attachments
 			FROM messages m
 			WHERE m.chat_id = c.id AND m.deleted_at IS NULL
 			ORDER BY m.id DESC
@@ -186,14 +186,14 @@ func (r *chatRepository) ListSessionChats(ctx context.Context, sessionID, userID
 		var c dtos.ChatSummary
 		var dmLow, dmHigh *string
 		var lmSender, lmBody *string
-		var lmHasAttachment *bool
+		var lmAttachments *dtos.AttachmentSummary
 
 		if err := rows.Scan(
 			&c.ID, &c.SessionID, &c.CampaignID, &c.Kind,
 			&c.Title, &c.PictureURL, 
 			&c.LastMessageAt, &c.CreatedAt,
 			&dmLow, &dmHigh,
-			&lmSender, &lmBody, &lmHasAttachment,
+			&lmSender, &lmBody, &lmAttachments,
 		); err != nil {
 			return nil, fmt.Errorf("scan chat summary: %w", err)
 		}
@@ -210,7 +210,7 @@ func (r *chatRepository) ListSessionChats(ctx context.Context, sessionID, userID
 			c.LastMessage = &dtos.ChatLastMessage{
 				SenderID:      *lmSender,
 				Body:          lmBody,
-				HasAttachment: lmHasAttachment != nil && *lmHasAttachment,
+				Attachments:   lmAttachments,
 			}
 		}
 		out = append(out, c)
@@ -382,6 +382,7 @@ func (r *chatRepository) GetReplySnippet(ctx context.Context, chatID, messageID 
 			"sender_id",
 			"deleted_at",
 			"CASE WHEN deleted_at IS NULL THEN LEFT(body, 200) END",
+			attachmentSummary("messages.id"),
 		).
 		From("messages").
 		Where(sq.Eq{"id": messageID, "chat_id": chatID}).
@@ -394,15 +395,16 @@ func (r *chatRepository) GetReplySnippet(ctx context.Context, chatID, messageID 
 		senderID  string
 		deletedAt *time.Time
 		preview   *string
+		attachments *dtos.AttachmentSummary
 	)
-	if err := r.db.QueryRow(ctx, query, args...).Scan(&senderID, &deletedAt, &preview); err != nil {
+	if err := r.db.QueryRow(ctx, query, args...).Scan(&senderID, &deletedAt, &preview, &attachments); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, fmt.Errorf("query reply snippet: %w", err)
 	}
 
-	snippet := &dtos.ReplySnippet{MessageID: messageID, SenderID: senderID, Deleted: deletedAt != nil}
+	snippet := &dtos.ReplySnippet{MessageID: messageID, SenderID: senderID, Attachments: attachments, Deleted: deletedAt != nil}
 	if preview != nil {
 		snippet.ContentPreview = *preview
 	}
@@ -493,6 +495,7 @@ func (r *chatRepository) ListMessages(ctx context.Context, p *ListMessagesParams
 			"m.id", "m.sender_id", "m.body", "m.created_at", "m.edited_at",
 			"r.id", "r.sender_id", "r.deleted_at",
 			"CASE WHEN r.deleted_at IS NULL THEN LEFT(r.body, 200) END",
+			attachmentSummary("r.id"),
 		).
 		From("messages m").
 		LeftJoin("messages r ON r.id = m.reply_to_id").
@@ -523,13 +526,14 @@ func (r *chatRepository) ListMessages(ctx context.Context, p *ListMessagesParams
 		replyID, replySender *string
 		replyDeletedAt       *time.Time
 		replyPreview         *string
+		replyAttachments     *dtos.AttachmentSummary
 	}
 
 	var scannedRows []scanned
 	for rows.Next() {
 		var s scanned
 		if err := rows.Scan(&s.id, &s.senderID, &s.body, &s.createdAt, &s.editedAt,
-			&s.replyID, &s.replySender, &s.replyDeletedAt, &s.replyPreview); err != nil {
+			&s.replyID, &s.replySender, &s.replyDeletedAt, &s.replyPreview, &s.replyAttachments); err != nil {
 			return nil, fmt.Errorf("scan message row: %w", err)
 		}
 		scannedRows = append(scannedRows, s)
@@ -570,6 +574,7 @@ func (r *chatRepository) ListMessages(ctx context.Context, p *ListMessagesParams
 			payload.ReplyTo = &dtos.ReplySnippet{
 				MessageID: *s.replyID,
 				SenderID:  *s.replySender,
+				Attachments: s.replyAttachments,
 				Deleted:   s.replyDeletedAt != nil,
 			}
 			if s.replyPreview != nil {
@@ -587,6 +592,7 @@ func (r *chatRepository) GetMessageByID(ctx context.Context, chatID, messageID s
 			"m.id", "m.sender_id", "m.body", "m.created_at", "m.edited_at",
 			"r.id", "r.sender_id", "r.deleted_at",
 			"CASE WHEN r.deleted_at IS NULL THEN LEFT(r.body, 200) END",
+			attachmentSummary("r.id"),
 		).
 		From("messages m").
 		LeftJoin("messages r ON r.id = m.reply_to_id").
@@ -608,6 +614,7 @@ func (r *chatRepository) GetMessageByID(ctx context.Context, chatID, messageID s
 		replyID, replySender *string
 		replyDeletedAt       *time.Time
 		replyPreview         *string
+		replyAttachments     *dtos.AttachmentSummary
 	}
 
 	err = r.db.QueryRow(ctx, query, args...).Scan(
@@ -620,6 +627,7 @@ func (r *chatRepository) GetMessageByID(ctx context.Context, chatID, messageID s
 		&s.replySender,
 		&s.replyDeletedAt,
 		&s.replyPreview,
+		&s.replyAttachments,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -652,6 +660,7 @@ func (r *chatRepository) GetMessageByID(ctx context.Context, chatID, messageID s
 		payload.ReplyTo = &dtos.ReplySnippet{
 			MessageID: *s.replyID,
 			SenderID:  *s.replySender,
+			Attachments: s.replyAttachments,
 			Deleted:   s.replyDeletedAt != nil,
 		}
 

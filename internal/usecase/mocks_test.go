@@ -8,6 +8,7 @@ import (
 	"context"
 	"io"
 	"mime/multipart"
+	"time"
 
 	"github.com/itzLilix/sessionzero-session-service/internal/entities"
 	"github.com/itzLilix/sessionzero-session-service/internal/infrastructure"
@@ -367,6 +368,68 @@ func (_c *MockFileStorage_Delete_Call) Return(err error) *MockFileStorage_Delete
 }
 
 func (_c *MockFileStorage_Delete_Call) RunAndReturn(run func(key string) error) *MockFileStorage_Delete_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// ListOlder provides a mock function for the type MockFileStorage
+func (_mock *MockFileStorage) ListOlder(before time.Time) ([]string, error) {
+	ret := _mock.Called(before)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ListOlder")
+	}
+
+	var r0 []string
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(time.Time) ([]string, error)); ok {
+		return returnFunc(before)
+	}
+	if returnFunc, ok := ret.Get(0).(func(time.Time) []string); ok {
+		r0 = returnFunc(before)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]string)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(time.Time) error); ok {
+		r1 = returnFunc(before)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockFileStorage_ListOlder_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListOlder'
+type MockFileStorage_ListOlder_Call struct {
+	*mock.Call
+}
+
+// ListOlder is a helper method to define mock.On call
+//   - before time.Time
+func (_e *MockFileStorage_Expecter) ListOlder(before interface{}) *MockFileStorage_ListOlder_Call {
+	return &MockFileStorage_ListOlder_Call{Call: _e.mock.On("ListOlder", before)}
+}
+
+func (_c *MockFileStorage_ListOlder_Call) Run(run func(before time.Time)) *MockFileStorage_ListOlder_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 time.Time
+		if args[0] != nil {
+			arg0 = args[0].(time.Time)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockFileStorage_ListOlder_Call) Return(strings []string, err error) *MockFileStorage_ListOlder_Call {
+	_c.Call.Return(strings, err)
+	return _c
+}
+
+func (_c *MockFileStorage_ListOlder_Call) RunAndReturn(run func(before time.Time) ([]string, error)) *MockFileStorage_ListOlder_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -4503,6 +4566,63 @@ func (_c *MockChatRepository_DeleteUnsentAttachment_Call) RunAndReturn(run func(
 	return _c
 }
 
+// DeleteUnsentAttachments provides a mock function for the type MockChatRepository
+func (_mock *MockChatRepository) DeleteUnsentAttachments(ctx context.Context, before time.Time) error {
+	ret := _mock.Called(ctx, before)
+
+	if len(ret) == 0 {
+		panic("no return value specified for DeleteUnsentAttachments")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, time.Time) error); ok {
+		r0 = returnFunc(ctx, before)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockChatRepository_DeleteUnsentAttachments_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DeleteUnsentAttachments'
+type MockChatRepository_DeleteUnsentAttachments_Call struct {
+	*mock.Call
+}
+
+// DeleteUnsentAttachments is a helper method to define mock.On call
+//   - ctx context.Context
+//   - before time.Time
+func (_e *MockChatRepository_Expecter) DeleteUnsentAttachments(ctx interface{}, before interface{}) *MockChatRepository_DeleteUnsentAttachments_Call {
+	return &MockChatRepository_DeleteUnsentAttachments_Call{Call: _e.mock.On("DeleteUnsentAttachments", ctx, before)}
+}
+
+func (_c *MockChatRepository_DeleteUnsentAttachments_Call) Run(run func(ctx context.Context, before time.Time)) *MockChatRepository_DeleteUnsentAttachments_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 time.Time
+		if args[1] != nil {
+			arg1 = args[1].(time.Time)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockChatRepository_DeleteUnsentAttachments_Call) Return(err error) *MockChatRepository_DeleteUnsentAttachments_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockChatRepository_DeleteUnsentAttachments_Call) RunAndReturn(run func(ctx context.Context, before time.Time) error) *MockChatRepository_DeleteUnsentAttachments_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // EditMessage provides a mock function for the type MockChatRepository
 func (_mock *MockChatRepository) EditMessage(ctx context.Context, in *infrastructure.EditMessageParams) (*dtos.MessagePayload, error) {
 	ret := _mock.Called(ctx, in)
@@ -5275,6 +5395,74 @@ func (_c *MockChatRepository_ListChatUsers_Call) Return(strings []string, err er
 }
 
 func (_c *MockChatRepository_ListChatUsers_Call) RunAndReturn(run func(ctx context.Context, chatIDs []string) ([]string, error)) *MockChatRepository_ListChatUsers_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// ListKnownAttachments provides a mock function for the type MockChatRepository
+func (_mock *MockChatRepository) ListKnownAttachments(ctx context.Context, ids []string) ([]string, error) {
+	ret := _mock.Called(ctx, ids)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ListKnownAttachments")
+	}
+
+	var r0 []string
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, []string) ([]string, error)); ok {
+		return returnFunc(ctx, ids)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, []string) []string); ok {
+		r0 = returnFunc(ctx, ids)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]string)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, []string) error); ok {
+		r1 = returnFunc(ctx, ids)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockChatRepository_ListKnownAttachments_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListKnownAttachments'
+type MockChatRepository_ListKnownAttachments_Call struct {
+	*mock.Call
+}
+
+// ListKnownAttachments is a helper method to define mock.On call
+//   - ctx context.Context
+//   - ids []string
+func (_e *MockChatRepository_Expecter) ListKnownAttachments(ctx interface{}, ids interface{}) *MockChatRepository_ListKnownAttachments_Call {
+	return &MockChatRepository_ListKnownAttachments_Call{Call: _e.mock.On("ListKnownAttachments", ctx, ids)}
+}
+
+func (_c *MockChatRepository_ListKnownAttachments_Call) Run(run func(ctx context.Context, ids []string)) *MockChatRepository_ListKnownAttachments_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 []string
+		if args[1] != nil {
+			arg1 = args[1].([]string)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockChatRepository_ListKnownAttachments_Call) Return(strings []string, err error) *MockChatRepository_ListKnownAttachments_Call {
+	_c.Call.Return(strings, err)
+	return _c
+}
+
+func (_c *MockChatRepository_ListKnownAttachments_Call) RunAndReturn(run func(ctx context.Context, ids []string) ([]string, error)) *MockChatRepository_ListKnownAttachments_Call {
 	_c.Call.Return(run)
 	return _c
 }

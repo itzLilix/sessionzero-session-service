@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 var ErrFileTooLarge = errors.New("file too large")
@@ -63,6 +64,28 @@ func (s *localFileStorage) Delete(key string) error {
 		return fmt.Errorf("delete file: %w", err)
 	}
 	return nil
+}
+
+// ListOlder gives the keys of the files last written before the given time.
+func (s *localFileStorage) ListOlder(before time.Time) ([]string, error) {
+	entries, err := os.ReadDir(s.dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("list files: %w", err)
+	}
+	var keys []string
+	for _, entry := range entries {
+		info, err := entry.Info()
+		if err != nil || !info.Mode().IsRegular() {
+			continue // deleted meanwhile, or not ours
+		}
+		if info.ModTime().Before(before) {
+			keys = append(keys, entry.Name())
+		}
+	}
+	return keys, nil
 }
 
 func (s *localFileStorage) path(key string) string {

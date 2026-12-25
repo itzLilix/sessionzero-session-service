@@ -27,6 +27,12 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
+const (
+	// How long an uploaded file waits to be sent.
+	unsentFileLifetime  = 24 * time.Hour
+	fileCleanupInterval = time.Hour
+)
+
 // @title          Session Zero Session Service
 // @version        1.0
 // @description    Session, game system, campaign and character API for Session Zero
@@ -114,14 +120,34 @@ func main() {
 	handlers.NewCampaignHandler(campaignUsecase, chatUsecase, rbacMiddleware, log.Logger, hub).RegisterRoutes(v1)
 	handlers.NewCharacterHandler(characterUsecase, rbacMiddleware, log.Logger).RegisterRoutes(v1)
 
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	go func() {
+		ticker := time.NewTicker(fileCleanupInterval)
+		defer ticker.Stop()
+		for {
+			deleted, err := chatUsecase.DeleteAbandonedFiles(ctx, time.Now().Add(-unsentFileLifetime))
+			if err != nil {
+				log.Error().Err(err).Msg("chat file cleanup failed")
+			}
+			if deleted > 0 {
+				log.Info().Int("deleted", deleted).Msg("abandoned chat files deleted")
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
+
 	go func() {
 		if err := app.Listen(":" + cfg.ServerPort); err != nil {
 			log.Fatal().Err(err).Msg("server stopped")
 		}
 	}()
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	<-ctx.Done()
 
 	log.Info().Msg("shutdown signal received, draining connections")
