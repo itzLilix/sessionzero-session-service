@@ -75,6 +75,7 @@ type SessionUsecase interface {
 type ChatUsecase interface {
 	ListForSession(ctx context.Context, sessionID string, v *entities.Viewer) (*dtos.SessionChatsResponse, error)
 	CreateChat(ctx context.Context, in uc.CreateChatInput, v *entities.Viewer) (*dtos.ChatSummary, error)
+	ListMembers(ctx context.Context, chatID string, v *entities.Viewer) ([]dtos.ChatMember, error)
 	ListChatAudience(ctx context.Context, chatID string) ([]string, error)
 	ListRoomAudience(ctx context.Context, sessionID string) ([]string, error)
 	ListMessages(ctx context.Context, in *uc.ListMessagesInput, v *entities.Viewer) (*dtos.MessagePage, error)

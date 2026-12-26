@@ -12,7 +12,9 @@ import (
 )
 
 type ProfileClient interface {
+	// Both give the users by id, without those not found.
 	GetBriefs(ctx context.Context, ids []string) (map[string]dtos.UserBrief, error)
+	GetBriefsByUsernames(ctx context.Context, usernames []string) (map[string]dtos.UserBrief, error)
 }
 
 type ProfileBroker interface {
@@ -108,6 +110,7 @@ type ChatRepository interface {
 	InitGeneralChat(ctx context.Context, sessionID string, scope dtos.SessionType) error
 	LockSession(ctx context.Context, sessionID string) error
 	ListRoomUsers(ctx context.Context, sessionID string) ([]string, error)
+	ListChatMembers(ctx context.Context, chatID string) ([]dtos.ChatMember, error)
 	ListMemberIDs(ctx context.Context, chatID string) ([]string, error)
 	ListChatUsers(ctx context.Context, chatIDs []string) ([]string, error)
 	CreateGroupChat(ctx context.Context, p *infrastructure.CreateGroupChatParams) (string, error)

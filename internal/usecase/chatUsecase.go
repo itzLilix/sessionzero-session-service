@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/itzLilix/sessionzero-session-service/internal/entities"
 	"github.com/itzLilix/sessionzero-session-service/internal/infrastructure"
+	"github.com/itzLilix/sessionzero-session-service/internal/mentions"
 	"github.com/itzLilix/sessionzero-shared/dtos"
 	"github.com/itzLilix/sessionzero-shared/validation"
 	"github.com/rs/zerolog/log"
@@ -37,14 +38,12 @@ type SendMessageInput struct {
 	Body          string  
 	ReplyToID     *string 
 	AttachmentIDs []string // uploaded with UploadFile
-	MentionedUserIDs []string
 }
 
 type EditMessageInput struct {
 	ChatID      	 string
 	MessageID     	 string
 	Body          	 string
-	MentionedUserIDs []string
 }
 
 type ListMessagesInput struct {
@@ -135,12 +134,24 @@ func (uc *chatUsecase) ListForSession(ctx context.Context, sessionID string, v *
 	}
 
 	// Names are worth less than the chats themselves.
-	users, err := uc.profile.GetBriefs(ctx, slices.Concat(roomUsers, chatUsers))
+	var mentioned []string
+	for _, c := range items {
+		if c.LastMessage != nil && c.LastMessage.Body != nil {
+			mentioned = append(mentioned, mentions.UserIDs(*c.LastMessage.Body)...)
+		}
+	}
+	users, err := uc.profile.GetBriefs(ctx, slices.Concat(roomUsers, chatUsers, mentioned))
 	if err != nil {
 		log.Error().Err(err).Msg("chat users not loaded; returning an empty map")
 	}
 	if users == nil {
 		users = map[string]dtos.UserBrief{}
+	}
+	for _, c := range items {
+		if c.LastMessage != nil && c.LastMessage.Body != nil {
+			text := mentions.Plain(*c.LastMessage.Body, usernames(users))
+			c.LastMessage.Body = &text
+		}
 	}
 	return &dtos.SessionChatsResponse{Chats: items, Participants: roomUsers, Users: users}, nil
 }
@@ -187,6 +198,8 @@ func (uc *chatUsecase) ListMessages(ctx context.Context, in *ListMessagesInput, 
 		rows = rows[:limit]
 	}
 
+	uc.nameMentions(ctx, pointers(rows)...)
+
 	page := &dtos.MessagePage{Messages: rows, HasMore: hasMore}
 	if hasMore && len(rows) > 0 {
 		last := rows[len(rows)-1].ID
@@ -212,6 +225,7 @@ func (uc *chatUsecase) GetMessageById(ctx context.Context, chatID, messageId str
 	if err != nil {
 		return nil, mapRepoErr("get message", err)
 	}
+	uc.nameMentions(ctx, payload)
 	return payload, nil
 }
 
@@ -251,12 +265,13 @@ func (uc *chatUsecase) SendMessage(ctx context.Context, in SendMessageInput, v *
 		}
 	}
 
+	body := uc.encodeMentions(ctx, in.Body)
 	newMsg := infrastructure.SaveMessageParams{
 		ChatID:           in.ChatID,
 		SenderID:         v.UserID,
-		Body:             in.Body,
+		Body:             body,
 		AttachmentIDs:    in.AttachmentIDs,
-		MentionedUserIDs: in.MentionedUserIDs,
+		MentionedUserIDs: mentions.UserIDs(body),
 	}
 	if in.ReplyToID != nil {
 		newMsg.ReplyTo = reply
@@ -266,6 +281,7 @@ func (uc *chatUsecase) SendMessage(ctx context.Context, in SendMessageInput, v *
 	if err != nil {
 		return nil, mapRepoErr("save message", err)
 	}
+	uc.nameMentions(ctx, payload)
 	return payload, nil
 }
 
@@ -309,15 +325,17 @@ func (uc *chatUsecase) EditMessage(ctx context.Context, in EditMessageInput, v *
 		}
 	}
 
+	body := uc.encodeMentions(ctx, in.Body)
 	payload, err := uc.chatRepo.EditMessage(ctx, &infrastructure.EditMessageParams{
 		ChatID:           in.ChatID,
 		MessageID:        in.MessageID,
-		Body:             in.Body,
-		MentionedUserIDs: in.MentionedUserIDs,
+		Body:             body,
+		MentionedUserIDs: mentions.UserIDs(body),
 	})
 	if err != nil {
 		return nil, mapRepoErr("edit message", err)
 	}
+	uc.nameMentions(ctx, payload)
 	return payload, nil
 }
 

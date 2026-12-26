@@ -136,7 +136,6 @@ func (c *Client) handleMessage(in IncomingMessage) {
 		Body:             in.Body,
 		ReplyToID:        replyToID,
 		AttachmentIDs:    in.AttachmentIDs,
-		MentionedUserIDs: in.MentionedUserIDs,
 	}, c.viewer)
 	if err != nil {
 		// Rejected (bad reply target, attachment not yours, etc). Consider
@@ -166,7 +165,6 @@ func (c *Client) handleEdit(in IncomingMessage) {
 		ChatID:           c.ChatID,
 		MessageID:        in.MessageID,
 		Body:             in.Body,
-		MentionedUserIDs: in.MentionedUserIDs,
 	}, c.viewer)
 	if err != nil {
 		c.hub.log.Warn().Err(err).Str("user_id", c.viewer.UserID).Str("chat_id", c.ChatID).Str("message_id", in.MessageID).Msg("chatws: reject edit")

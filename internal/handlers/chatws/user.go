@@ -5,6 +5,7 @@ import (
 
 	"github.com/gofiber/contrib/v3/websocket"
 	"github.com/itzLilix/sessionzero-session-service/internal/entities"
+	"github.com/itzLilix/sessionzero-session-service/internal/mentions"
 	"github.com/itzLilix/sessionzero-shared/dtos"
 )
 
@@ -63,10 +64,11 @@ func (h *Hub) NotifyActivity(ctx context.Context, uc Audience, chatID string, ms
 	}
 	var payload *dtos.ChatActivityPayload
 	if msg != nil {
+		body := mentions.Plain(msg.Body, mentions.Names(msg.Mentions))
 		payload = &dtos.ChatActivityPayload{
 			LastMessage: dtos.ChatLastMessage{
 				SenderID:    msg.SenderID,
-				Body:        &msg.Body,
+				Body:        &body,
 				Attachments: dtos.SummarizeAttachments(msg.Attachments),
 			},
 			LastMessageAt: msg.CreatedAt,

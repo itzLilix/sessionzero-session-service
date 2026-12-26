@@ -71,7 +71,6 @@ type SendMessageRequest struct {
 	Body          string   `json:"body"`
 	ReplyToID     *string  `json:"replyToId,omitempty"`
 	AttachmentIDs []string `json:"attachmentIds,omitempty"`
-	MentionedUserIDs []string `json:"mentionedUserIds,omitempty"`
 }
 
 type EditMessageRequest struct {
@@ -154,7 +153,6 @@ func (h *chatHandler) sendMessage(c fiber.Ctx) error {
 		Body:          req.Body,
 		ReplyToID:     req.ReplyToID,
 		AttachmentIDs: req.AttachmentIDs,
-		MentionedUserIDs: req.MentionedUserIDs,
 	}, entities.BuildViewerFromCtx(c))
 	if err != nil {
 		h.log.Error().Err(err).Str("chat_id", chatID).Msg("send message failed")
@@ -174,7 +172,24 @@ func (h *chatHandler) sendMessage(c fiber.Ctx) error {
 
 func (h *chatHandler) editMessage(c fiber.Ctx) error { return c.SendStatus(fiber.StatusNotImplemented) }
 func (h *chatHandler) deleteMessage(c fiber.Ctx) error { return c.SendStatus(fiber.StatusNotImplemented) }
-func (h *chatHandler) listMembers(c fiber.Ctx) error { return c.SendStatus(fiber.StatusNotImplemented) }
+
+// @Summary      List the members of a chat
+// @Tags         chats
+// @Security     CookieAuth
+// @Produce      json
+// @Param        chatId  path   string  true  "Chat ID"
+// @Success      200  {array}   dtos.ChatMember
+// @Failure      403  {object}  ErrorResponse
+// @Router       /v1/chats/{chatId}/members [get]
+func (h *chatHandler) listMembers(c fiber.Ctx) error {
+	members, err := h.uc.ListMembers(c.Context(), c.Params("chatId"), entities.BuildViewerFromCtx(c))
+	if err != nil {
+		h.log.Error().Err(err).Str("chat_id", c.Params("chatId")).Msg("list chat members failed")
+		return handleErr(c, err)
+	}
+	return c.JSON(members)
+}
+
 func (h *chatHandler) addMembers(c fiber.Ctx) error { return c.SendStatus(fiber.StatusNotImplemented) }
 func (h *chatHandler) removeMember(c fiber.Ctx) error { return c.SendStatus(fiber.StatusNotImplemented) }
 func (h *chatHandler) ChangeRole(c fiber.Ctx) error { return c.SendStatus(fiber.StatusNotImplemented) }

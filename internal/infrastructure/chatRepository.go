@@ -484,7 +484,6 @@ func (r *chatRepository) SaveMessage(ctx context.Context, in *SaveMessageParams)
 		Body:          in.Body,
 		ReplyTo:          in.ReplyTo,
 		Attachments:      attachments,
-		MentionedUserIDs: in.MentionedUserIDs,
 		CreatedAt:        createdAt,
 	}, nil
 }
@@ -554,10 +553,6 @@ func (r *chatRepository) ListMessages(ctx context.Context, p *ListMessagesParams
 	if err != nil {
 		return nil, err
 	}
-	mentionsByMsg, err := r.batchMentions(ctx, ids)
-	if err != nil {
-		return nil, err
-	}
 
 	out := make([]dtos.MessagePayload, len(scannedRows))
 	for i, s := range scannedRows {
@@ -566,7 +561,6 @@ func (r *chatRepository) ListMessages(ctx context.Context, p *ListMessagesParams
 			SenderID:         s.senderID,
 			Body:          	  s.body,
 			Attachments:      attByMsg[s.id],
-			MentionedUserIDs: mentionsByMsg[s.id],
 			CreatedAt:        s.createdAt,
 			EditedAt:         s.editedAt,
 		}
@@ -641,17 +635,12 @@ func (r *chatRepository) GetMessageByID(ctx context.Context, chatID, messageID s
 		return nil, err
 	}
 
-	mentionsByMsg, err := r.batchMentions(ctx, []string{s.id})
-	if err != nil {
-		return nil, err
-	}
 
 	payload := &dtos.MessagePayload{
 		ID:               s.id,
 		SenderID:         s.senderID,
 		Body:             s.body,
 		Attachments:      attByMsg[s.id],
-		MentionedUserIDs: mentionsByMsg[s.id],
 		CreatedAt:        s.createdAt,
 		EditedAt:         s.editedAt,
 	}
@@ -698,33 +687,6 @@ func (r *chatRepository) batchAttachments(ctx context.Context, messageIDs []stri
 			return nil, fmt.Errorf("scan attachment row: %w", err)
 		}
 		out[msgID] = append(out[msgID], a)
-	}
-	return out, rows.Err()
-}
-
-func (r *chatRepository) batchMentions(ctx context.Context, messageIDs []string) (map[string][]string, error) {
-	query, args, err := r.psql.
-		Select("message_id", "mentioned_user_id").
-		From("message_mentions").
-		Where(sq.Eq{"message_id": messageIDs}).
-		ToSql()
-	if err != nil {
-		return nil, fmt.Errorf("build mentions query: %w", err)
-	}
-
-	rows, err := r.db.Query(ctx, query, args...)
-	if err != nil {
-		return nil, fmt.Errorf("query mentions: %w", err)
-	}
-	defer rows.Close()
-
-	out := make(map[string][]string)
-	for rows.Next() {
-		var msgID, userID string
-		if err := rows.Scan(&msgID, &userID); err != nil {
-			return nil, fmt.Errorf("scan mention row: %w", err)
-		}
-		out[msgID] = append(out[msgID], userID)
 	}
 	return out, rows.Err()
 }
@@ -898,7 +860,6 @@ func (r *chatRepository) EditMessage(ctx context.Context, in *EditMessageParams)
 		Body:             in.Body,
 		ReplyTo:          replyTo,
 		Attachments:      attByMsg[in.MessageID],
-		MentionedUserIDs: in.MentionedUserIDs,
 		CreatedAt:        createdAt,
 		EditedAt:         editedAt,
 	}, nil

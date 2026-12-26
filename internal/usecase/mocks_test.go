@@ -111,6 +111,74 @@ func (_c *MockProfileClient_GetBriefs_Call) RunAndReturn(run func(ctx context.Co
 	return _c
 }
 
+// GetBriefsByUsernames provides a mock function for the type MockProfileClient
+func (_mock *MockProfileClient) GetBriefsByUsernames(ctx context.Context, usernames []string) (map[string]dtos.UserBrief, error) {
+	ret := _mock.Called(ctx, usernames)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetBriefsByUsernames")
+	}
+
+	var r0 map[string]dtos.UserBrief
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, []string) (map[string]dtos.UserBrief, error)); ok {
+		return returnFunc(ctx, usernames)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, []string) map[string]dtos.UserBrief); ok {
+		r0 = returnFunc(ctx, usernames)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(map[string]dtos.UserBrief)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, []string) error); ok {
+		r1 = returnFunc(ctx, usernames)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockProfileClient_GetBriefsByUsernames_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetBriefsByUsernames'
+type MockProfileClient_GetBriefsByUsernames_Call struct {
+	*mock.Call
+}
+
+// GetBriefsByUsernames is a helper method to define mock.On call
+//   - ctx context.Context
+//   - usernames []string
+func (_e *MockProfileClient_Expecter) GetBriefsByUsernames(ctx interface{}, usernames interface{}) *MockProfileClient_GetBriefsByUsernames_Call {
+	return &MockProfileClient_GetBriefsByUsernames_Call{Call: _e.mock.On("GetBriefsByUsernames", ctx, usernames)}
+}
+
+func (_c *MockProfileClient_GetBriefsByUsernames_Call) Run(run func(ctx context.Context, usernames []string)) *MockProfileClient_GetBriefsByUsernames_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 []string
+		if args[1] != nil {
+			arg1 = args[1].([]string)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockProfileClient_GetBriefsByUsernames_Call) Return(stringToUserBrief map[string]dtos.UserBrief, err error) *MockProfileClient_GetBriefsByUsernames_Call {
+	_c.Call.Return(stringToUserBrief, err)
+	return _c
+}
+
+func (_c *MockProfileClient_GetBriefsByUsernames_Call) RunAndReturn(run func(ctx context.Context, usernames []string) (map[string]dtos.UserBrief, error)) *MockProfileClient_GetBriefsByUsernames_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // NewMockProfileBroker creates a new instance of MockProfileBroker. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
 // The first argument is typically a *testing.T value.
 func NewMockProfileBroker(t interface {
@@ -5327,6 +5395,74 @@ func (_c *MockChatRepository_KeepCarriedChats_Call) Return(err error) *MockChatR
 }
 
 func (_c *MockChatRepository_KeepCarriedChats_Call) RunAndReturn(run func(ctx context.Context, sessionID string) error) *MockChatRepository_KeepCarriedChats_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// ListChatMembers provides a mock function for the type MockChatRepository
+func (_mock *MockChatRepository) ListChatMembers(ctx context.Context, chatID string) ([]dtos.ChatMember, error) {
+	ret := _mock.Called(ctx, chatID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ListChatMembers")
+	}
+
+	var r0 []dtos.ChatMember
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) ([]dtos.ChatMember, error)); ok {
+		return returnFunc(ctx, chatID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) []dtos.ChatMember); ok {
+		r0 = returnFunc(ctx, chatID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]dtos.ChatMember)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string) error); ok {
+		r1 = returnFunc(ctx, chatID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockChatRepository_ListChatMembers_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListChatMembers'
+type MockChatRepository_ListChatMembers_Call struct {
+	*mock.Call
+}
+
+// ListChatMembers is a helper method to define mock.On call
+//   - ctx context.Context
+//   - chatID string
+func (_e *MockChatRepository_Expecter) ListChatMembers(ctx interface{}, chatID interface{}) *MockChatRepository_ListChatMembers_Call {
+	return &MockChatRepository_ListChatMembers_Call{Call: _e.mock.On("ListChatMembers", ctx, chatID)}
+}
+
+func (_c *MockChatRepository_ListChatMembers_Call) Run(run func(ctx context.Context, chatID string)) *MockChatRepository_ListChatMembers_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockChatRepository_ListChatMembers_Call) Return(chatMembers []dtos.ChatMember, err error) *MockChatRepository_ListChatMembers_Call {
+	_c.Call.Return(chatMembers, err)
+	return _c
+}
+
+func (_c *MockChatRepository_ListChatMembers_Call) RunAndReturn(run func(ctx context.Context, chatID string) ([]dtos.ChatMember, error)) *MockChatRepository_ListChatMembers_Call {
 	_c.Call.Return(run)
 	return _c
 }

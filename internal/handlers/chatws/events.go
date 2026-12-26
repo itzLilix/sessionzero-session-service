@@ -8,12 +8,11 @@ import (
 type IncomingMessage struct {
 	Type Event `json:"type"` // "message" | "edit" | "pin" | "unpin" | "read"
 
-	// type == "message" | "edit" (edit reuses Body/MentionedUserIDs;
+	// type == "message" | "edit" (edit reuses Body;
 	// ReplyToID/AttachmentIDs/ClientNonce are set only when Type == "message")
 	Body             string   `json:"body,omitempty"`
 	ReplyToID        string   `json:"replyToId,omitempty"`
 	AttachmentIDs    []string `json:"attachmentIds,omitempty"`
-	MentionedUserIDs []string `json:"mentionedUserIds,omitempty"`
 	ClientNonce      string   `json:"clientNonce,omitempty"` // echoed back so the client can reconcile its optimistic render
 
 	// type == "edit" | "pin" | "unpin" | "read" — for "read", this is the

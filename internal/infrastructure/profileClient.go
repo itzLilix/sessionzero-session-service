@@ -63,13 +63,28 @@ func (c *HTTPProfileClient) GetBriefs(ctx context.Context, ids []string) (map[st
 	return out, nil
 }
 
+// GetBriefsByUsernames finds the users with these usernames, in any case.
+func (c *HTTPProfileClient) GetBriefsByUsernames(ctx context.Context, usernames []string) (map[string]dtos.UserBrief, error) {
+	out := make(map[string]dtos.UserBrief, len(usernames))
+	for batch := range slices.Chunk(usernames, profileBatchCap) {
+		q := url.Values{}
+		q.Set("usernames", strings.Join(batch, ","))
+		if err := c.getBriefs(ctx, "/internal/briefs/by-username?"+q.Encode(), out); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
 // fetchBriefs adds the profiles of at most profileBatchCap users to out.
 func (c *HTTPProfileClient) fetchBriefs(ctx context.Context, ids []string, out map[string]dtos.UserBrief) error {
 	q := url.Values{}
 	q.Set("ids", strings.Join(ids, ","))
-	endpoint := c.baseURL + "/internal/briefs?" + q.Encode()
+	return c.getBriefs(ctx, "/internal/briefs?"+q.Encode(), out)
+}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+func (c *HTTPProfileClient) getBriefs(ctx context.Context, path string, out map[string]dtos.UserBrief) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+path, nil)
 	if err != nil {
 		return fmt.Errorf("build profile request: %w", err)
 	}
