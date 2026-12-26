@@ -506,7 +506,7 @@ func (r *sessionRepository) Update(ctx context.Context, id string, p *UpdateSess
 		return nil, fmt.Errorf("build update session: %w", err)
 	}
 
-	tag, err := r.db.Exec(ctx, query, args...)
+	tag, err := execFromCtx(ctx, r.db).Exec(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("exec update session: %w", err)
 	}
@@ -609,7 +609,7 @@ func (r *sessionRepository) ListPlayers(ctx context.Context, sessionID string) (
 	return players, nil
 }
 
-func (r *sessionRepository) Join(ctx context.Context, sessionID, playerID string) error {
+func (r *sessionRepository) Join(ctx context.Context, sessionID, playerID string) (bool, error) {
 	tx := execFromCtx(ctx, r.db)
 
 	// 1. Lock the session row; read capacity input. FOR UPDATE serializes joiners.
@@ -620,14 +620,14 @@ func (r *sessionRepository) Join(ctx context.Context, sessionID, playerID string
 		Suffix("FOR UPDATE").
 		ToSql()
 	if err != nil {
-		return fmt.Errorf("build lock session: %w", err)
+		return false, fmt.Errorf("build lock session: %w", err)
 	}
 	var maxSeats int16
 	if err := tx.QueryRow(ctx, lockSQL, lockArgs...).Scan(&maxSeats); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrNotFound
+			return false, ErrNotFound
 		}
-		return fmt.Errorf("lock session: %w", err)
+		return false, fmt.Errorf("lock session: %w", err)
 	}
 
 	// 2. Existing membership (covered by the session lock).
@@ -637,22 +637,22 @@ func (r *sessionRepository) Join(ctx context.Context, sessionID, playerID string
 		Where(sq.Eq{"session_id": sessionID, "player_id": playerID}).
 		ToSql()
 	if err != nil {
-		return fmt.Errorf("build read membership: %w", err)
+		return false, fmt.Errorf("build read membership: %w", err)
 	}
 	var current dtos.SessionPlayerStatus
 	switch err := tx.QueryRow(ctx, memSQL, memArgs...).Scan(&current); {
 	case err == nil:
 		switch current {
 		case dtos.PlayerActive:
-			return nil // already seated; idempotent success
+			return false, nil // already seated; idempotent success
 		case dtos.PlayerKicked:
-			return ErrPlayerKicked
+			return false, ErrPlayerKicked
 		}
 		// PlayerLeft -> fall through and re-seat
 	case errors.Is(err, pgx.ErrNoRows):
 		// not a member yet -> fall through and seat
 	default:
-		return fmt.Errorf("read membership: %w", err)
+		return false, fmt.Errorf("read membership: %w", err)
 	}
 
 	// 3. Authoritative capacity check — COUNT(active) is reliable under the lock.
@@ -662,14 +662,14 @@ func (r *sessionRepository) Join(ctx context.Context, sessionID, playerID string
 		Where(sq.Eq{"session_id": sessionID, "status": dtos.PlayerActive}).
 		ToSql()
 	if err != nil {
-		return fmt.Errorf("build count active: %w", err)
+		return false, fmt.Errorf("build count active: %w", err)
 	}
 	var active int64
 	if err := tx.QueryRow(ctx, cntSQL, cntArgs...).Scan(&active); err != nil {
-		return fmt.Errorf("count active players: %w", err)
+		return false, fmt.Errorf("count active players: %w", err)
 	}
 	if active >= int64(maxSeats) {
-		return ErrNoSeats
+		return false, ErrNoSeats
 	}
 
 	// 4. Seat the player: insert, or flip left->active. Kicked stays blocked by the WHERE.
@@ -684,10 +684,10 @@ func (r *sessionRepository) Join(ctx context.Context, sessionID, playerID string
 		).
 		ToSql()
 	if err != nil {
-		return fmt.Errorf("build upsert player: %w", err)
+		return false, fmt.Errorf("build upsert player: %w", err)
 	}
 	if _, err := tx.Exec(ctx, upsertSQL, upsertArgs...); err != nil {
-		return fmt.Errorf("upsert player: %w", err)
+		return false, fmt.Errorf("upsert player: %w", err)
 	}
 
 	// 5. Re-sync the free_seats cache from the authoritative count (self-healing).
@@ -701,18 +701,18 @@ func (r *sessionRepository) Join(ctx context.Context, sessionID, playerID string
 		Where(sq.Eq{"id": sessionID}).
 		ToSql()
 	if err != nil {
-		return fmt.Errorf("build sync free_seats: %w", err)
+		return false, fmt.Errorf("build sync free_seats: %w", err)
 	}
 	if _, err := tx.Exec(ctx, syncSQL, syncArgs...); err != nil {
-		return fmt.Errorf("sync free_seats: %w", err)
+		return false, fmt.Errorf("sync free_seats: %w", err)
 	}
 
-	return nil
+	return true, nil
 }
 
-func (r *sessionRepository) AddPlayers(ctx context.Context, sessionID string, playerIDs []string) error {
+func (r *sessionRepository) AddPlayers(ctx context.Context, sessionID string, playerIDs []string) ([]string, error) {
 	if len(playerIDs) == 0 {
-		return nil
+		return nil, nil
 	}
 
 	tx := execFromCtx(ctx, r.db)
@@ -725,14 +725,14 @@ func (r *sessionRepository) AddPlayers(ctx context.Context, sessionID string, pl
 		Suffix("FOR UPDATE").
 		ToSql()
 	if err != nil {
-		return fmt.Errorf("build lock session: %w", err)
+		return nil, fmt.Errorf("build lock session: %w", err)
 	}
 	var maxSeats int16
 	if err := tx.QueryRow(ctx, lockSQL, lockArgs...).Scan(&maxSeats); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrNotFound
+			return nil, ErrNotFound
 		}
-		return fmt.Errorf("lock session: %w", err)
+		return nil, fmt.Errorf("lock session: %w", err)
 	}
 
 	// 2. Active players NOT in this batch. After the upsert every id in the batch
@@ -744,14 +744,29 @@ func (r *sessionRepository) AddPlayers(ctx context.Context, sessionID string, pl
 		Where(sq.NotEq{"player_id": playerIDs}). // NOT IN (...)
 		ToSql()
 	if err != nil {
-		return fmt.Errorf("build count active outside: %w", err)
+		return nil, fmt.Errorf("build count active outside: %w", err)
 	}
 	var activeOutside int64
 	if err := tx.QueryRow(ctx, cntSQL, cntArgs...).Scan(&activeOutside); err != nil {
-		return fmt.Errorf("count active outside: %w", err)
+		return nil, fmt.Errorf("count active outside: %w", err)
 	}
 	if activeOutside+int64(len(playerIDs)) > int64(maxSeats) {
-		return ErrNoSeats // all-or-nothing
+		return nil, ErrNoSeats // all-or-nothing
+	}
+
+	rows, err := tx.Query(ctx, `
+		SELECT id FROM unnest($2::text[]) AS id
+		WHERE NOT EXISTS (
+			SELECT 1 FROM session_players
+			WHERE session_id = $1 AND player_id = id::uuid AND status = 'active'
+		)
+	`, sessionID, playerIDs)
+	if err != nil {
+		return nil, fmt.Errorf("query new players: %w", err)
+	}
+	added, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("query new players: %w", err)
 	}
 
 	// 3. Bulk seat — master overrides kicked/left, so no WHERE guard.
@@ -765,10 +780,10 @@ func (r *sessionRepository) AddPlayers(ctx context.Context, sessionID string, pl
 		Suffix("ON CONFLICT (session_id, player_id) DO UPDATE SET status = ?", dtos.PlayerActive).
 		ToSql()
 	if err != nil {
-		return fmt.Errorf("build bulk upsert: %w", err)
+		return nil, fmt.Errorf("build bulk upsert: %w", err)
 	}
 	if _, err := tx.Exec(ctx, insSQL, insArgs...); err != nil {
-		return fmt.Errorf("bulk upsert players: %w", err)
+		return nil, fmt.Errorf("bulk upsert players: %w", err)
 	}
 
 	// 4. Re-sync the free_seats cache from the count (self-healing).
@@ -782,13 +797,13 @@ func (r *sessionRepository) AddPlayers(ctx context.Context, sessionID string, pl
 		Where(sq.Eq{"id": sessionID}).
 		ToSql()
 	if err != nil {
-		return fmt.Errorf("build sync free_seats: %w", err)
+		return nil, fmt.Errorf("build sync free_seats: %w", err)
 	}
 	if _, err := tx.Exec(ctx, syncSQL, syncArgs...); err != nil {
-		return fmt.Errorf("sync free_seats: %w", err)
+		return nil, fmt.Errorf("sync free_seats: %w", err)
 	}
 
-	return nil
+	return added, nil
 }
 
 func (r *sessionRepository) Leave(ctx context.Context, sessionID, playerID string) error {

@@ -53,8 +53,9 @@ type SessionRepository interface {
 
 	// players
 	ListPlayers(ctx context.Context, sessionID string) ([]dtos.SessionPlayer, error)
-	Join(ctx context.Context, sessionID, playerID string) error
-	AddPlayers(ctx context.Context, sessionID string, playerIDs []string) error
+	// Join tells whether the player was not in yet, AddPlayers which of them.
+	Join(ctx context.Context, sessionID, playerID string) (bool, error)
+	AddPlayers(ctx context.Context, sessionID string, playerIDs []string) ([]string, error)
 	Leave(ctx context.Context, sessionID, playerID string) error
 	Kick(ctx context.Context, sessionID, playerID string) error
 	SetCharacter(ctx context.Context, sessionID, playerID string, characterID *string) error
@@ -117,20 +118,22 @@ type ChatRepository interface {
 	OpenDirectChat(ctx context.Context, sessionID, userID, otherID string) (string, error)
 	GetSessionChat(ctx context.Context, sessionID, chatID, userID string) (*dtos.ChatSummary, error)
 	MoveSessionChats(ctx context.Context, sessionID, campaignID string, carry bool) error
-	RestoreSessionChats(ctx context.Context, sessionID string) error
+	RestoreSessionChats(ctx context.Context, sessionID string) ([]infrastructure.GroupDeparture, error)
 	KeepCarriedChats(ctx context.Context, sessionID string) error
 	ListSessionChats(ctx context.Context, sessionID, userID string) ([]dtos.ChatSummary, error)
 	CanAccessChat(ctx context.Context, chatID, userID string) (bool, error)
 	CanWrite(ctx context.Context, chatID, userID string) (bool, error)
 	GetSendPermission(ctx context.Context, chatID, userID string) (bool, error)
 	GetReplySnippet(ctx context.Context, chatID, messageID string) (*dtos.ReplySnippet, error)
+	GetGeneralChat(ctx context.Context, sessionID string) (chatID, sessionTitle string, err error)
+	SaveEvent(ctx context.Context, chatID string, event *dtos.ChatEvent) (*dtos.MessagePayload, error)
 	SaveMessage(ctx context.Context, p *infrastructure.SaveMessageParams) (*dtos.MessagePayload, error)
 	GetMessageByID(ctx context.Context, chatID, messageID string) (*dtos.MessagePayload, error)
 	ListMessages(ctx context.Context, p *infrastructure.ListMessagesParams) ([]dtos.MessagePayload, error)
 	AddMembers(ctx context.Context, chatID string, userIDs []string) error
 	SyncChatMembers(ctx context.Context, sessionID string) error
-	RemoveFromCampaignChats(ctx context.Context, sessionID string) error
-	RemovePlayerFromChats(ctx context.Context, sessionID, playerID string) error
+	RemoveFromCampaignChats(ctx context.Context, sessionID string) ([]infrastructure.GroupDeparture, error)
+	RemovePlayerFromChats(ctx context.Context, sessionID, playerID string) ([]infrastructure.GroupDeparture, error)
 	GetPermissions(ctx context.Context, chatID, userID string) (*dtos.ChatPermissions, error)
 	GetMessageOwner(ctx context.Context, chatID, messageID string) (senderID string, isRoll bool, err error)
 	EditMessage(ctx context.Context, in *infrastructure.EditMessageParams) (*dtos.MessagePayload, error)

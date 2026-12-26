@@ -88,6 +88,7 @@ func TestCreateChat_GroupWithPicture(t *testing.T) {
 	repo.EXPECT().CreateGroupChat(mock.Anything, &infrastructure.CreateGroupChatParams{
 		SessionID: chatSession, OwnerID: chatAnna, MemberIDs: []string{chatBoris}, Title: "Party", PictureURL: &url,
 	}).Return("chat", nil)
+	repo.EXPECT().SaveEvent(mock.Anything, "chat", &dtos.ChatEvent{Type: dtos.EventGroupCreated, ActorID: chatAnna}).Return(nil, nil)
 	repo.EXPECT().GetSessionChat(mock.Anything, chatSession, "chat", chatAnna).Return(want, nil)
 
 	in := groupInput(chatBoris, chatBoris, chatAnna)

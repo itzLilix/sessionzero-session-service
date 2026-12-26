@@ -122,17 +122,18 @@ func (r *chatRepository) ListSessionChats(ctx context.Context, sessionID, userID
 			"c.title", "c.picture_url", 
 			"c.last_message_at", "c.created_at",
 			"c.dm_user_low", "c.dm_user_high",
-			"lm.sender_id", "lm.body", "lm.attachments", "lm.roll",
+			"lm.sender_id", "lm.body", "lm.attachments", "lm.roll", "lm.event",
 		).
 		Prefix(`WITH scope AS (SELECT campaign_id FROM campaign_sessions WHERE session_id = ?)`, sessionID).
 		From("chats c").
 		LeftJoin("scope ON true").
 		LeftJoin(`LATERAL (
 			SELECT
-				m.sender_id,
+				COALESCE(m.sender_id::text, '') AS sender_id,
 				m.body,
 				` + attachmentSummary("m.id") + ` AS attachments,
-				m.roll
+				m.roll,
+				m.event
 			FROM messages m
 			WHERE m.chat_id = c.id AND m.deleted_at IS NULL
 			ORDER BY m.id DESC
@@ -191,13 +192,14 @@ func (r *chatRepository) ListSessionChats(ctx context.Context, sessionID, userID
 		var lmSender, lmBody *string
 		var lmAttachments *dtos.AttachmentSummary
 		var lmRoll *dtos.RollSummary
+		var lmEvent *dtos.ChatEvent
 
 		if err := rows.Scan(
 			&c.ID, &c.SessionID, &c.CampaignID, &c.Kind,
 			&c.Title, &c.PictureURL, 
 			&c.LastMessageAt, &c.CreatedAt,
 			&dmLow, &dmHigh,
-			&lmSender, &lmBody, &lmAttachments, &lmRoll,
+			&lmSender, &lmBody, &lmAttachments, &lmRoll, &lmEvent,
 		); err != nil {
 			return nil, fmt.Errorf("scan chat summary: %w", err)
 		}
@@ -216,6 +218,7 @@ func (r *chatRepository) ListSessionChats(ctx context.Context, sessionID, userID
 				Body:          lmBody,
 				Attachments:   lmAttachments,
 				Roll:          lmRoll,
+				Event:         lmEvent,
 			}
 		}
 		out = append(out, c)
@@ -384,11 +387,12 @@ func (r *chatRepository) GetSendPermission(ctx context.Context, chatID, userID s
 func (r *chatRepository) GetReplySnippet(ctx context.Context, chatID, messageID string) (*dtos.ReplySnippet, error) {
 	query, args, err := r.psql.
 		Select(
-			"sender_id",
+			"COALESCE(sender_id::text, '')",
 			"deleted_at",
 			"CASE WHEN deleted_at IS NULL THEN LEFT(body, 200) END",
 			attachmentSummary("messages.id"),
 			"CASE WHEN deleted_at IS NULL THEN roll END",
+			"event",
 		).
 		From("messages").
 		Where(sq.Eq{"id": messageID, "chat_id": chatID}).
@@ -403,15 +407,16 @@ func (r *chatRepository) GetReplySnippet(ctx context.Context, chatID, messageID 
 		preview   *string
 		attachments *dtos.AttachmentSummary
 		roll      *dtos.RollSummary
+		event     *dtos.ChatEvent
 	)
-	if err := r.db.QueryRow(ctx, query, args...).Scan(&senderID, &deletedAt, &preview, &attachments, &roll); err != nil {
+	if err := r.db.QueryRow(ctx, query, args...).Scan(&senderID, &deletedAt, &preview, &attachments, &roll, &event); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, fmt.Errorf("query reply snippet: %w", err)
 	}
 
-	snippet := &dtos.ReplySnippet{MessageID: messageID, SenderID: senderID, Attachments: attachments, Roll: roll, Deleted: deletedAt != nil}
+	snippet := &dtos.ReplySnippet{MessageID: messageID, SenderID: senderID, Attachments: attachments, Roll: roll, Event: event, Deleted: deletedAt != nil}
 	if preview != nil {
 		snippet.ContentPreview = *preview
 	}
@@ -534,11 +539,12 @@ func (r *chatRepository) getRepeatedMessage(ctx context.Context, in *SaveMessage
 func (r *chatRepository) ListMessages(ctx context.Context, p *ListMessagesParams) ([]dtos.MessagePayload, error) {
 	qb := r.psql.
 		Select(
-			"m.id", "m.sender_id", "m.body", "m.created_at", "m.edited_at", "COALESCE(m.client_nonce::text, '')", "m.roll",
-			"r.id", "r.sender_id", "r.deleted_at",
+			"m.id", "COALESCE(m.sender_id::text, '')", "m.body", "m.created_at", "m.edited_at", "COALESCE(m.client_nonce::text, '')", "m.roll", "m.event",
+			"r.id", "COALESCE(r.sender_id::text, '')", "r.deleted_at",
 			"CASE WHEN r.deleted_at IS NULL THEN LEFT(r.body, 200) END",
 			attachmentSummary("r.id"),
 			"CASE WHEN r.deleted_at IS NULL THEN r.roll END",
+			"r.event",
 		).
 		From("messages m").
 		LeftJoin("messages r ON r.id = m.reply_to_id").
@@ -573,13 +579,14 @@ func (r *chatRepository) ListMessages(ctx context.Context, p *ListMessagesParams
 		replyAttachments     *dtos.AttachmentSummary
 		roll                 *dtos.Roll
 		replyRoll            *dtos.RollSummary
+		event, replyEvent    *dtos.ChatEvent
 	}
 
 	var scannedRows []scanned
 	for rows.Next() {
 		var s scanned
-		if err := rows.Scan(&s.id, &s.senderID, &s.body, &s.createdAt, &s.editedAt, &s.clientNonce, &s.roll,
-			&s.replyID, &s.replySender, &s.replyDeletedAt, &s.replyPreview, &s.replyAttachments, &s.replyRoll); err != nil {
+		if err := rows.Scan(&s.id, &s.senderID, &s.body, &s.createdAt, &s.editedAt, &s.clientNonce, &s.roll, &s.event,
+			&s.replyID, &s.replySender, &s.replyDeletedAt, &s.replyPreview, &s.replyAttachments, &s.replyRoll, &s.replyEvent); err != nil {
 			return nil, fmt.Errorf("scan message row: %w", err)
 		}
 		scannedRows = append(scannedRows, s)
@@ -609,6 +616,7 @@ func (r *chatRepository) ListMessages(ctx context.Context, p *ListMessagesParams
 			Body:          	  s.body,
 			Attachments:      attByMsg[s.id],
 			Roll:             s.roll,
+			Event:            s.event,
 			CreatedAt:        s.createdAt,
 			EditedAt:         s.editedAt,
 			ClientNonce:      s.clientNonce,
@@ -619,6 +627,7 @@ func (r *chatRepository) ListMessages(ctx context.Context, p *ListMessagesParams
 				SenderID:  *s.replySender,
 				Attachments: s.replyAttachments,
 			Roll:      s.replyRoll,
+				Event:     s.replyEvent,
 				Deleted:   s.replyDeletedAt != nil,
 			}
 			if s.replyPreview != nil {
@@ -633,11 +642,12 @@ func (r *chatRepository) ListMessages(ctx context.Context, p *ListMessagesParams
 func (r *chatRepository) GetMessageByID(ctx context.Context, chatID, messageID string) (*dtos.MessagePayload, error) {
 	qb := r.psql.
 		Select(
-			"m.id", "m.sender_id", "m.body", "m.created_at", "m.edited_at", "COALESCE(m.client_nonce::text, '')", "m.roll",
-			"r.id", "r.sender_id", "r.deleted_at",
+			"m.id", "COALESCE(m.sender_id::text, '')", "m.body", "m.created_at", "m.edited_at", "COALESCE(m.client_nonce::text, '')", "m.roll", "m.event",
+			"r.id", "COALESCE(r.sender_id::text, '')", "r.deleted_at",
 			"CASE WHEN r.deleted_at IS NULL THEN LEFT(r.body, 200) END",
 			attachmentSummary("r.id"),
 			"CASE WHEN r.deleted_at IS NULL THEN r.roll END",
+			"r.event",
 		).
 		From("messages m").
 		LeftJoin("messages r ON r.id = m.reply_to_id").
@@ -663,6 +673,7 @@ func (r *chatRepository) GetMessageByID(ctx context.Context, chatID, messageID s
 		replyAttachments     *dtos.AttachmentSummary
 		roll                 *dtos.Roll
 		replyRoll            *dtos.RollSummary
+		event, replyEvent    *dtos.ChatEvent
 	}
 
 	err = r.db.QueryRow(ctx, query, args...).Scan(
@@ -673,12 +684,14 @@ func (r *chatRepository) GetMessageByID(ctx context.Context, chatID, messageID s
 		&s.editedAt,
 		&s.clientNonce,
 		&s.roll,
+		&s.event,
 		&s.replyID,
 		&s.replySender,
 		&s.replyDeletedAt,
 		&s.replyPreview,
 		&s.replyAttachments,
 		&s.replyRoll,
+		&s.replyEvent,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -699,6 +712,7 @@ func (r *chatRepository) GetMessageByID(ctx context.Context, chatID, messageID s
 		Body:             s.body,
 		Attachments:      attByMsg[s.id],
 			Roll:             s.roll,
+			Event:            s.event,
 		CreatedAt:        s.createdAt,
 		EditedAt:         s.editedAt,
 		ClientNonce:      s.clientNonce,
@@ -710,6 +724,7 @@ func (r *chatRepository) GetMessageByID(ctx context.Context, chatID, messageID s
 			SenderID:  *s.replySender,
 			Attachments: s.replyAttachments,
 			Roll:      s.replyRoll,
+				Event:     s.replyEvent,
 			Deleted:   s.replyDeletedAt != nil,
 		}
 
@@ -815,13 +830,14 @@ func (r *chatRepository) GetPermissions(ctx context.Context, chatID, userID stri
 	return &p, nil
 }
 
-// GetMessageOwner returns a message's sender and whether it is a dice roll. Soft-deleted messages are
+// GetMessageOwner returns a message's sender, empty for an event, and
+// whether it is a dice roll. Soft-deleted messages are
 // treated as not found — they never leave the backend, but callers acting
 // on a message (edit, delete, pin) should see the same "gone" result as
 // if the row didn't exist.
 func (r *chatRepository) GetMessageOwner(ctx context.Context, chatID, messageID string) (string, bool, error) {
 	query, args, err := r.psql.
-		Select("sender_id", "roll IS NOT NULL").
+		Select("COALESCE(sender_id::text, '')", "roll IS NOT NULL").
 		From("messages").
 		Where(sq.Eq{"id": messageID, "chat_id": chatID}).
 		Where("deleted_at IS NULL").

@@ -46,7 +46,7 @@ func TestAddPlayers_ChatFailureRollsBack(t *testing.T) {
 	d.sessions.EXPECT().GetByID(mock.Anything, "s1").Return(publishedSession(), nil)
 	d.profile.EXPECT().GetBriefs(mock.Anything, []string{testPlayerID}).
 		Return(map[string]dtos.UserBrief{testPlayerID: {ID: testPlayerID}}, nil)
-	d.sessions.EXPECT().AddPlayers(mock.Anything, "s1", []string{testPlayerID}).Return(nil)
+	d.sessions.EXPECT().AddPlayers(mock.Anything, "s1", []string{testPlayerID}).Return([]string{testPlayerID}, nil)
 	d.chats.EXPECT().SyncChatMembers(mock.Anything, "s1").Return(errors.New("db down"))
 
 	err := uc.AddPlayers(context.Background(), "s1", []string{testPlayerID}, testMaster)
@@ -56,9 +56,11 @@ func TestAddPlayers_ChatFailureRollsBack(t *testing.T) {
 
 func TestUntieSession_NotTiedIsNotFound(t *testing.T) {
 	campaigns, chats, tx := NewMockCampaignRepository(t), NewMockChatRepository(t), &fakeTx{}
-	uc := NewCampaignUsecase(campaigns, NewMockSessionRepository(t), chats, tx)
+	sessions := NewMockSessionRepository(t)
+	uc := NewCampaignUsecase(campaigns, sessions, chats, tx, NewChatEvents(chats, NewMockProfileClient(t), &fakeAnnouncer{}))
+	sessions.EXPECT().GetByID(mock.Anything, "s1").Return(&dtos.Session{Id: "s1", Status: dtos.Draft}, nil)
 	campaigns.EXPECT().GetByID(mock.Anything, "c1").Return(&dtos.Campaign{ID: "c1", MasterID: "m1"}, nil)
-	chats.EXPECT().RemoveFromCampaignChats(mock.Anything, "s1").Return(nil)
+	chats.EXPECT().RemoveFromCampaignChats(mock.Anything, "s1").Return(nil, nil)
 	campaigns.EXPECT().UntieSession(mock.Anything, "c1", "s1").Return(infrastructure.ErrNotFound)
 
 	err := uc.UntieSession(context.Background(), "c1", "s1", testMaster)

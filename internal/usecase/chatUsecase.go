@@ -145,6 +145,7 @@ func (uc *chatUsecase) ListForSession(ctx context.Context, sessionID string, v *
 	for _, c := range items {
 		if c.LastMessage != nil && c.LastMessage.Body != nil {
 			mentioned = append(mentioned, mentions.UserIDs(*c.LastMessage.Body)...)
+			mentioned = append(mentioned, c.LastMessage.Event.Involved()...)
 		}
 	}
 	users, err := uc.profile.GetBriefs(ctx, slices.Concat(roomUsers, chatUsers, mentioned))
@@ -158,6 +159,7 @@ func (uc *chatUsecase) ListForSession(ctx context.Context, sessionID string, v *
 		if c.LastMessage != nil && c.LastMessage.Body != nil {
 			text := mentions.Plain(*c.LastMessage.Body, usernames(users))
 			c.LastMessage.Body = &text
+			nameEvent(c.LastMessage.Event, users)
 		}
 	}
 	return &dtos.SessionChatsResponse{Chats: items, Participants: roomUsers, Users: users}, nil
@@ -205,7 +207,7 @@ func (uc *chatUsecase) ListMessages(ctx context.Context, in *ListMessagesInput, 
 		rows = rows[:limit]
 	}
 
-	uc.nameMentions(ctx, pointers(rows)...)
+	uc.nameUsers(ctx, pointers(rows)...)
 	hideOthersNonces(v, pointers(rows)...)
 
 	page := &dtos.MessagePage{Messages: rows, HasMore: hasMore}
@@ -233,7 +235,7 @@ func (uc *chatUsecase) GetMessageById(ctx context.Context, chatID, messageId str
 	if err != nil {
 		return nil, mapRepoErr("get message", err)
 	}
-	uc.nameMentions(ctx, payload)
+	uc.nameUsers(ctx, payload)
 	hideOthersNonces(v, payload)
 	return payload, nil
 }
@@ -322,7 +324,7 @@ func (uc *chatUsecase) SendMessage(ctx context.Context, in SendMessageInput, v *
 	if err != nil {
 		return nil, mapRepoErr("save message", err)
 	}
-	uc.nameMentions(ctx, payload)
+	uc.nameUsers(ctx, payload)
 	return payload, nil
 }
 
@@ -376,7 +378,7 @@ func (uc *chatUsecase) EditMessage(ctx context.Context, in EditMessageInput, v *
 	if err != nil {
 		return nil, mapRepoErr("edit message", err)
 	}
-	uc.nameMentions(ctx, payload)
+	uc.nameUsers(ctx, payload)
 	return payload, nil
 }
 
@@ -440,6 +442,10 @@ func (uc *chatUsecase) DeleteMessage(ctx context.Context, chatID, messageID stri
 		return mapRepoErr("get message owner", err)
 	}
 
+	// An event has no sender, and nobody may delete it.
+	if senderID == "" {
+		return ErrForbidden
+	}
 	// One's own roll could be deleted for its result, so that takes the
 	// permission too.
 	if senderID != v.UserID || isRoll {

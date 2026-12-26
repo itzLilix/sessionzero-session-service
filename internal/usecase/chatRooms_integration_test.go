@@ -27,6 +27,7 @@ type roomFixture struct {
 	sessions  *sessionUsecase
 	campaigns *campaignUsecase
 	chats     *chatUsecase
+	announced *fakeAnnouncer
 	files     FileStorage
 	systemID  string
 
@@ -62,8 +63,10 @@ func newRoomFixture(t *testing.T) *roomFixture {
 	campaignRepo := infrastructure.NewCampaignRepository(db, psql)
 	f.repo = infrastructure.NewChatRepository(db, psql)
 	f.tx = infrastructure.NewTxManager(db)
-	f.sessions = NewSessionUsecase(sessionRepo, campaignRepo, f.repo, profile, broker, f.tx)
-	f.campaigns = NewCampaignUsecase(campaignRepo, sessionRepo, f.repo, f.tx)
+	f.announced = &fakeAnnouncer{}
+	events := NewChatEvents(f.repo, profile, f.announced)
+	f.sessions = NewSessionUsecase(sessionRepo, campaignRepo, f.repo, profile, broker, f.tx, events)
+	f.campaigns = NewCampaignUsecase(campaignRepo, sessionRepo, f.repo, f.tx, events)
 	f.files = infrastructure.NewLocalFileStorage(t.TempDir(), 1024)
 	f.chats = NewChatUsecase(f.repo, sessionRepo, profile, NewMockImageUploader(t), f.files, f.tx)
 	require.NoError(t, db.QueryRow(ctx, "SELECT id FROM game_systems LIMIT 1").Scan(&f.systemID))
@@ -313,7 +316,8 @@ func TestRemovePlayerFromChats(t *testing.T) {
 	require.NoError(t, f.send(d, f.anna))
 	remove := func(from string) {
 		require.NoError(t, f.tx.WithTx(ctx, func(ctx context.Context) error {
-			return f.repo.RemovePlayerFromChats(ctx, from, f.boris.UserID)
+			_, err := f.repo.RemovePlayerFromChats(ctx, from, f.boris.UserID)
+			return err
 		}))
 	}
 

@@ -34,7 +34,9 @@ type createDeps struct {
 // The mocks are strict: a call that a test does not expect fails it.
 func newCreateUC(t *testing.T) (*sessionUsecase, createDeps) {
 	d := createDeps{NewMockSessionRepository(t), NewMockCampaignRepository(t), NewMockChatRepository(t), NewMockProfileBroker(t), &fakeTx{}}
-	return NewSessionUsecase(d.sessions, d.campaigns, d.chats, NewMockProfileClient(t), d.stats, d.tx), d
+	profile := NewMockProfileClient(t)
+	events := NewChatEvents(d.chats, profile, &fakeAnnouncer{})
+	return NewSessionUsecase(d.sessions, d.campaigns, d.chats, profile, d.stats, d.tx, events), d
 }
 
 func createInput(campaignID string, publish bool) CreateSessionInput {
@@ -73,6 +75,10 @@ func TestCreateSession_TiedAndPublished(t *testing.T) {
 	})).Return(nil)
 	d.chats.EXPECT().MoveSessionChats(mock.Anything, "s1", "c1", false).Return(nil)
 	d.chats.EXPECT().SyncChatMembers(mock.Anything, "s1").Return(nil)
+	d.chats.EXPECT().GetGeneralChat(mock.Anything, "s1").Return("general", "Title", nil)
+	d.chats.EXPECT().SaveEvent(mock.Anything, "general", &dtos.ChatEvent{Type: dtos.EventSessionTied, SessionTitle: "Title"}).
+		Return(&dtos.MessagePayload{Event: &dtos.ChatEvent{Type: dtos.EventSessionTied}}, nil)
+	d.chats.EXPECT().ListMemberIDs(mock.Anything, "general").Return(nil, nil)
 	d.sessions.EXPECT().UpdateStatus(mock.Anything, "s1", dtos.Published).Return(nil)
 	d.sessions.EXPECT().GetByID(mock.Anything, "s1").Return(final, nil)
 	d.sessions.EXPECT().CountMasterStat(mock.Anything, "m1").Return(3, nil)

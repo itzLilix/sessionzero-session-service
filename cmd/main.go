@@ -102,16 +102,18 @@ func main() {
 	fileStorage := infrastructure.NewLocalFileStorage(filepath.Join(cfg.UploadDir, "attachments"), cfg.MaxFileSize)
 	txManager := infrastructure.NewTxManager(conn)
 
+	hub := chatws.NewHub(log.Logger)
+	go hub.Run()
+	chatEvents := usecase.NewChatEvents(chatRepo, profileClient, hub)
+
 	gameSystemsUsecase := usecase.NewGameSystemsUsecase(gameSystemsRepo)
-	sessionUsecase := usecase.NewSessionUsecase(sessionRepo, campaignRepo, chatRepo, profileClient, profileClient, txManager)
-	campaignUsecase := usecase.NewCampaignUsecase(campaignRepo, sessionRepo, chatRepo, txManager)
+	sessionUsecase := usecase.NewSessionUsecase(sessionRepo, campaignRepo, chatRepo, profileClient, profileClient, txManager, chatEvents)
+	campaignUsecase := usecase.NewCampaignUsecase(campaignRepo, sessionRepo, chatRepo, txManager, chatEvents)
 	characterUsecase := usecase.NewCharacterUsecase()
 	chatUsecase := usecase.NewChatUsecase(chatRepo, sessionRepo, profileClient, imageUploader, fileStorage, txManager)
 
 	v1 := app.Group("/v1")
 
-	hub := chatws.NewHub(log.Logger)
-	go hub.Run()
 	chatws.RegisterRoutes(v1, hub, chatUsecase, rbacMiddleware)
 
 	handlers.NewChatHandler(chatUsecase, rbacMiddleware, log.Logger, hub).RegisterRoutes(v1)

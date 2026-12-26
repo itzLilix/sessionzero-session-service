@@ -15,10 +15,11 @@ type campaignUsecase struct {
 	sessionRepo SessionRepository
 	chatRepo ChatRepository
 	txManager infrastructure.TxManager
+	events *ChatEvents
 }
 
-func NewCampaignUsecase(repo CampaignRepository, sessionRepo SessionRepository, chatRepo ChatRepository, txManager infrastructure.TxManager) *campaignUsecase {
-	return &campaignUsecase{repo: repo, sessionRepo: sessionRepo, chatRepo: chatRepo, txManager: txManager}
+func NewCampaignUsecase(repo CampaignRepository, sessionRepo SessionRepository, chatRepo ChatRepository, txManager infrastructure.TxManager, events *ChatEvents) *campaignUsecase {
+	return &campaignUsecase{repo: repo, sessionRepo: sessionRepo, chatRepo: chatRepo, txManager: txManager, events: events}
 }
 
 // --- input types -----------------------------------------------------------
@@ -198,6 +199,7 @@ func (uc *campaignUsecase) Delete(ctx context.Context, id string, v *entities.Vi
 	}
 
 	// The campaign's chat is deleted with it, so its sessions get their own back.
+	events := uc.events.begin()
 	err = uc.txManager.WithTx(ctx, func(ctx context.Context) error {
 		sessionIDs, err := uc.repo.ListTiedSessionIDs(ctx, id)
 		if err != nil {
@@ -207,7 +209,7 @@ func (uc *campaignUsecase) Delete(ctx context.Context, id string, v *entities.Vi
 			return err
 		}
 		for _, sessionID := range sessionIDs {
-			if err := restoreSessionChats(ctx, uc.chatRepo, sessionID); err != nil {
+			if err := restoreSessionChats(ctx, uc.chatRepo, events, sessionID); err != nil {
 				return err
 			}
 		}
@@ -216,6 +218,7 @@ func (uc *campaignUsecase) Delete(ctx context.Context, id string, v *entities.Vi
 	if err != nil {
 		return mapRepoErr("delete campaign", err)
 	}
+	events.announce(ctx)
 	return nil
 }
 
@@ -326,12 +329,20 @@ func (uc *campaignUsecase) TieSession(ctx context.Context, campaignID string, in
 		BriefDescription:  in.BriefDescription,
 	}
 
+	events := uc.events.begin()
 	err = uc.txManager.WithTx(ctx, func(ctx context.Context) error {
-		return tieSession(ctx, uc.repo, uc.chatRepo, session, params, in.CarryChats)
+		if err := tieSession(ctx, uc.repo, uc.chatRepo, session, params, in.CarryChats); err != nil {
+			return err
+		}
+		if session.Status == dtos.Draft {
+			return nil // told once it is published
+		}
+		return events.inGeneral(ctx, session.Id, dtos.ChatEvent{Type: dtos.EventSessionTied})
 	})
 	if err != nil {
 		return mapRepoErr("tie session", err)
 	}
+	events.announce(ctx)
 	return nil
 }
 
@@ -354,11 +365,15 @@ func tieSession(ctx context.Context, campaigns CampaignRepository, chats ChatRep
 // restoreSessionChats brings back the own chats of a session that left its
 // campaign, including players who joined while it was tied. Must run inside a
 // transaction, after the tie is gone.
-func restoreSessionChats(ctx context.Context, chats ChatRepository, sessionID string) error {
+func restoreSessionChats(ctx context.Context, chats ChatRepository, events *eventLog, sessionID string) error {
 	if err := chats.InitGeneralChat(ctx, sessionID, dtos.OneshotType); err != nil {
 		return err
 	}
-	if err := chats.RestoreSessionChats(ctx, sessionID); err != nil {
+	left, err := chats.RestoreSessionChats(ctx, sessionID)
+	if err != nil {
+		return err
+	}
+	if err := events.departures(ctx, left); err != nil {
 		return err
 	}
 	return chats.SyncChatMembers(ctx, sessionID)
@@ -407,19 +422,36 @@ func (uc *campaignUsecase) UntieSession(ctx context.Context, campaignID, session
 		return ErrForbidden
 	}
 
+	session, err := uc.sessionRepo.GetByID(ctx, sessionID)
+	if err != nil {
+		return mapRepoErr("get session for untie session", err)
+	}
+
+	events := uc.events.begin()
 	err = uc.txManager.WithTx(ctx, func(ctx context.Context) error {
-		if err := uc.chatRepo.RemoveFromCampaignChats(ctx, sessionID); err != nil {
+		left, err := uc.chatRepo.RemoveFromCampaignChats(ctx, sessionID)
+		if err != nil {
 			return err
+		}
+		if err := events.departures(ctx, left); err != nil {
+			return err
+		}
+		if session.Status != dtos.Draft {
+			// While it is still tied, so that the campaign hears about it.
+			if err := events.inGeneral(ctx, sessionID, dtos.ChatEvent{Type: dtos.EventSessionUntied}); err != nil {
+				return err
+			}
 		}
 		// A session that isn't in this campaign fails here and rolls back.
 		if err := uc.repo.UntieSession(ctx, campaignID, sessionID); err != nil {
 			return err
 		}
-		return restoreSessionChats(ctx, uc.chatRepo, sessionID)
+		return restoreSessionChats(ctx, uc.chatRepo, events, sessionID)
 	})
 	if err != nil {
 		return mapRepoErr("untie session", err)
 	}
+	events.announce(ctx)
 	return nil
 }
 

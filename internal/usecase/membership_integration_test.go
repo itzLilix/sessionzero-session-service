@@ -54,8 +54,9 @@ func TestMembershipFollowsSessionsAndCampaigns(t *testing.T) {
 	campaignRepo := infrastructure.NewCampaignRepository(db, psql)
 	chatRepo := infrastructure.NewChatRepository(db, psql)
 	tx := infrastructure.NewTxManager(db)
-	sessions := NewSessionUsecase(sessionRepo, campaignRepo, chatRepo, profile, broker, tx)
-	campaigns := NewCampaignUsecase(campaignRepo, sessionRepo, chatRepo, tx)
+	events := NewChatEvents(chatRepo, profile, &fakeAnnouncer{})
+	sessions := NewSessionUsecase(sessionRepo, campaignRepo, chatRepo, profile, broker, tx, events)
+	campaigns := NewCampaignUsecase(campaignRepo, sessionRepo, chatRepo, tx, events)
 	chats := NewChatUsecase(chatRepo, sessionRepo, profile, NewMockImageUploader(t), NewMockFileStorage(t), tx)
 
 	var systemID string

@@ -65,6 +65,9 @@ func (uc *chatUsecase) CreateChat(ctx context.Context, in CreateChatInput, v *en
 		}
 		return nil, mapRepoErr("create chat", err)
 	}
+	if last := chat.LastMessage; last != nil && last.Event != nil {
+		uc.nameUsers(ctx, &dtos.MessagePayload{Event: last.Event})
+	}
 	return chat, nil
 }
 
@@ -82,13 +85,19 @@ func (uc *chatUsecase) createGroup(ctx context.Context, in *CreateChatInput, mem
 		}
 		pictureURL = &url
 	}
-	return uc.chatRepo.CreateGroupChat(ctx, &infrastructure.CreateGroupChatParams{
+	chatID, err := uc.chatRepo.CreateGroupChat(ctx, &infrastructure.CreateGroupChatParams{
 		SessionID:  in.SessionID,
 		OwnerID:    v.UserID,
 		MemberIDs:  memberIDs,
 		Title:      in.Title,
 		PictureURL: pictureURL,
 	})
+	if err != nil {
+		return "", err
+	}
+	// Not announced: nobody has the chat yet.
+	_, err = uc.chatRepo.SaveEvent(ctx, chatID, &dtos.ChatEvent{Type: dtos.EventGroupCreated, ActorID: v.UserID})
+	return chatID, err
 }
 
 func (uc *chatUsecase) checkRoomUsers(ctx context.Context, sessionID string, memberIDs []string, v *entities.Viewer) error {

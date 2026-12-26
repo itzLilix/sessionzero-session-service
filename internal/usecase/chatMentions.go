@@ -49,31 +49,36 @@ func (uc *chatUsecase) encodeMentions(ctx context.Context, text string) string {
 	return mentions.Encode(text, ids)
 }
 
-// nameMentions fills in the current usernames of those mentioned in the messages
-// and in what they reply to.
-func (uc *chatUsecase) nameMentions(ctx context.Context, messages ...*dtos.MessagePayload) {
+// nameUsers fills in the current names of those mentioned in the messages, or
+// involved in their events, and in what they reply to.
+func (uc *chatUsecase) nameUsers(ctx context.Context, messages ...*dtos.MessagePayload) {
 	var ids []string
 	for _, m := range messages {
 		ids = append(ids, mentions.UserIDs(m.Body)...)
+		ids = append(ids, m.Event.Involved()...)
 		if m.ReplyTo != nil {
+			ids = append(ids, m.ReplyTo.Event.Involved()...)
 			ids = append(ids, mentions.UserIDs(m.ReplyTo.ContentPreview)...)
 		}
 	}
-	var names map[string]string
+	var users map[string]dtos.UserBrief
 	if len(ids) > 0 {
-		users, err := uc.profile.GetBriefs(ctx, ids)
+		var err error
+		users, err = uc.profile.GetBriefs(ctx, ids)
 		if err != nil {
-			log.Error().Err(err).Msg("mentioned users not named")
+			log.Error().Err(err).Msg("users in messages not named")
 		}
-		names = usernames(users)
 	}
+	names := usernames(users)
 	for _, m := range messages {
+		nameEvent(m.Event, users)
 		for _, id := range mentions.UserIDs(m.Body) {
 			if name, ok := names[id]; ok {
 				m.Mentions = append(m.Mentions, dtos.MentionedUser{ID: id, Username: name})
 			}
 		}
 		if m.ReplyTo != nil {
+			nameEvent(m.ReplyTo.Event, users)
 			m.ReplyTo.ContentPreview = mentions.Plain(m.ReplyTo.ContentPreview, names)
 		}
 	}

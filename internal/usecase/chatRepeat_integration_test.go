@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"testing"
 
@@ -17,11 +18,12 @@ func (f *roomFixture) sendWithNonce(chatID, body, nonce string, by *entities.Vie
 		SendMessageInput{ChatID: chatID, Body: body, ClientNonce: nonce, AttachmentIDs: files}, by)
 }
 
+// history returns the messages of the chat without events.
 func (f *roomFixture) history(chatID string, by *entities.Viewer) []dtos.MessagePayload {
 	f.t.Helper()
 	page, err := f.chats.ListMessages(context.Background(), &ListMessagesInput{ChatID: chatID}, by)
 	require.NoError(f.t, err)
-	return page.Messages
+	return slices.DeleteFunc(page.Messages, func(m dtos.MessagePayload) bool { return m.Event != nil })
 }
 
 func TestRepeatedMessageSavedOnce(t *testing.T) {

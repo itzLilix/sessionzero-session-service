@@ -450,6 +450,7 @@ func (h *sessionHandler) join(c fiber.Ctx) error {
 		h.log.Error().Err(err).Str("sessionId", sessionId).Msg("join session request failed")
 		return handleErr(c, err)
 	}
+	notifyChatsChanged(h.conns, roomAudience(c, h.chatUC, h.log, sessionId))
 	return c.SendStatus(fiber.StatusOK)
 }
 
@@ -479,6 +480,7 @@ func (h *sessionHandler) addPlayers(c fiber.Ctx) error {
 		h.log.Error().Err(err).Str("sessionId", sessionId).Msg("add players request failed")
 		return handleErr(c, err)
 	}
+	notifyChatsChanged(h.conns, roomAudience(c, h.chatUC, h.log, sessionId))
 	return c.SendStatus(fiber.StatusOK)
 }
 

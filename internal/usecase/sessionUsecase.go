@@ -20,10 +20,11 @@ type sessionUsecase struct {
 	profile ProfileClient
 	prBroker ProfileBroker
 	txManager infrastructure.TxManager
+	events *ChatEvents
 }
 
-func NewSessionUsecase(repo SessionRepository, campaignRepo CampaignRepository, chatRepo ChatRepository, profile ProfileClient, profileBroker ProfileBroker, txManager infrastructure.TxManager) *sessionUsecase {
-	return &sessionUsecase{repo: repo, campaignRepo: campaignRepo, chatRepo: chatRepo, profile: profile, prBroker: profileBroker, txManager: txManager}
+func NewSessionUsecase(repo SessionRepository, campaignRepo CampaignRepository, chatRepo ChatRepository, profile ProfileClient, profileBroker ProfileBroker, txManager infrastructure.TxManager, events *ChatEvents) *sessionUsecase {
+	return &sessionUsecase{repo: repo, campaignRepo: campaignRepo, chatRepo: chatRepo, profile: profile, prBroker: profileBroker, txManager: txManager, events: events}
 }
 
 func (uc *sessionUsecase) enrich(ctx context.Context, ids []string) map[string]dtos.UserBrief {
@@ -276,6 +277,7 @@ func (uc *sessionUsecase) Create(ctx context.Context, in CreateSessionInput, v *
 	}
 
 	var s *dtos.Session
+	events := uc.events.begin()
 	err := uc.txManager.WithTx(ctx, func(ctx context.Context) error {
 		var err error
 		s, err = uc.repo.Create(ctx, params)
@@ -296,6 +298,11 @@ func (uc *sessionUsecase) Create(ctx context.Context, in CreateSessionInput, v *
 				return err
 			}
 		}
+		if in.CampaignID != "" && in.Publish {
+			if err := events.inGeneral(ctx, s.Id, dtos.ChatEvent{Type: dtos.EventSessionTied}); err != nil {
+				return err
+			}
+		}
 		if in.CampaignID != "" || in.Publish {
 			s, err = uc.repo.GetByID(ctx, s.Id) // type and status have changed
 		}
@@ -304,6 +311,7 @@ func (uc *sessionUsecase) Create(ctx context.Context, in CreateSessionInput, v *
 	if err != nil {
 		return nil, mapRepoErr("create session tx", err)
 	}
+	events.announce(ctx)
 	if in.Publish {
 		uc.pushHostedStat(ctx, s.MasterID)
 	}
@@ -349,7 +357,7 @@ func (uc *sessionUsecase) Edit(ctx context.Context, id string, v *entities.Viewe
 		}
 	}
 
-	updated, err := uc.repo.Update(ctx, id, &infrastructure.UpdateSessionParams{
+	params := &infrastructure.UpdateSessionParams{
 		Title:         in.Title,
 		Description:   in.Description,
 		Address:       in.Address,
@@ -363,13 +371,25 @@ func (uc *sessionUsecase) Edit(ctx context.Context, id string, v *entities.Viewe
 		Lng:           in.Lng,
 		MaxSeats:      in.MaxSeats,
 		Price:         in.Price,
+	}
+	var updated *dtos.Session
+	events := uc.events.begin()
+	err = uc.txManager.WithTx(ctx, func(ctx context.Context) error {
+		var err error
+		if updated, err = uc.repo.Update(ctx, id, params); err != nil {
+			return err
+		}
+		for _, event := range editEvents(existing, updated) {
+			if err := events.inGeneral(ctx, id, event); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, mapRepoErr("update session", err)
 	}
-
-	// push a "session updated" event to the players
-	// if existing.Status != dtos.Draft && hasAdvertisedChanges(&in) {}
+	events.announce(ctx)
 
 	return updated, nil
 }
@@ -387,18 +407,29 @@ func (uc *sessionUsecase) Delete(ctx context.Context, id string, v *entities.Vie
 		return ErrForbidden
 	}
 
+	events := uc.events.begin()
 	err = uc.txManager.WithTx(ctx, func(ctx context.Context) error {
 		if err := uc.chatRepo.KeepCarriedChats(ctx, id); err != nil {
 			return err
 		}
-		if err := uc.chatRepo.RemoveFromCampaignChats(ctx, id); err != nil {
+		left, err := uc.chatRepo.RemoveFromCampaignChats(ctx, id)
+		if err != nil {
 			return err
+		}
+		if err := events.departures(ctx, left); err != nil {
+			return err
+		}
+		if existing.Type == dtos.CampaignType && existing.Status != dtos.Draft {
+			if err := events.inGeneral(ctx, id, dtos.ChatEvent{Type: dtos.EventSessionUntied}); err != nil {
+				return err
+			}
 		}
 		return uc.repo.Delete(ctx, id)
 	})
 	if err != nil {
 		return mapRepoErr("delete session", err)
 	}
+	events.announce(ctx)
 
 	stats := make(map[string]int, 1)
 	stat, err := uc.repo.CountMasterStat(ctx, existing.MasterID)
@@ -459,9 +490,20 @@ func (uc *sessionUsecase) ChangeStatus(ctx context.Context, id string, v *entiti
 		}
 	}
 
-	if err := uc.repo.UpdateStatus(ctx, id, status); err != nil {
+	events := uc.events.begin()
+	err = uc.txManager.WithTx(ctx, func(ctx context.Context) error {
+		if err := uc.repo.UpdateStatus(ctx, id, status); err != nil {
+			return err
+		}
+		if event, ok := statusEvent(existing, status); ok {
+			return events.inGeneral(ctx, id, dtos.ChatEvent{Type: event})
+		}
+		return nil
+	})
+	if err != nil {
 		return nil, mapRepoErr("update session status", err)
 	}
+	events.announce(ctx)
 
 	if status == dtos.Cancelled || status == dtos.Published {
 		uc.pushHostedStat(ctx, existing.MasterID)
@@ -553,15 +595,21 @@ func (uc *sessionUsecase) Join(ctx context.Context, sessionID string, v *entitie
 
 	//check players existence
 
+	events := uc.events.begin()
 	err = uc.txManager.WithTx(ctx, func(ctx context.Context) error {
-		if err := uc.repo.Join(ctx, sessionID, v.UserID); err != nil {
+		joined, err := uc.repo.Join(ctx, sessionID, v.UserID)
+		if err != nil {
 			return err
 		}
-		return uc.chatRepo.SyncChatMembers(ctx, sessionID)
+		if err := uc.chatRepo.SyncChatMembers(ctx, sessionID); err != nil || !joined {
+			return err
+		}
+		return events.inGeneral(ctx, sessionID, dtos.ChatEvent{Type: dtos.EventPlayerJoined, UserIDs: []string{v.UserID}})
 	})
 	if err != nil {
 		return mapRepoErr("join session tx", err)
 	} 
+	events.announce(ctx)
 	return nil
 
 }
@@ -604,15 +652,21 @@ func (uc *sessionUsecase) AddPlayers(ctx context.Context, sessionID string, play
 		}
 	}
 
+	events := uc.events.begin()
 	err = uc.txManager.WithTx(ctx, func(ctx context.Context) error {
-		if err := uc.repo.AddPlayers(ctx, sessionID, deduped); err != nil {
+		added, err := uc.repo.AddPlayers(ctx, sessionID, deduped)
+		if err != nil {
 			return err
 		}
-		return uc.chatRepo.SyncChatMembers(ctx, sessionID)
+		if err := uc.chatRepo.SyncChatMembers(ctx, sessionID); err != nil || len(added) == 0 {
+			return err
+		}
+		return events.inGeneral(ctx, sessionID, dtos.ChatEvent{Type: dtos.EventPlayerAdded, ActorID: v.UserID, UserIDs: added})
 	})
 	if err != nil {
 		return mapRepoErr("add players", err)
 	}
+	events.announce(ctx)
 	return nil
 }
 

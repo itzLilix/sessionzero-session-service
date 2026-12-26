@@ -60,7 +60,7 @@ func TestFilesSentAndRead(t *testing.T) {
 
 	page, err := f.chats.ListMessages(ctx, &ListMessagesInput{ChatID: chat}, f.boris)
 	require.NoError(t, err)
-	require.Len(t, page.Messages, 1)
+	require.Len(t, page.Messages, 2, "with the event of joining")
 	assert.Equal(t, msg.Attachments, page.Messages[0].Attachments, "keeps the order")
 
 	file, err := f.chats.OpenFile(ctx, chat, b.ID, f.boris)

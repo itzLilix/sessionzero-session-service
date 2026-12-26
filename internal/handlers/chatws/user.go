@@ -62,6 +62,16 @@ func (h *Hub) NotifyActivity(ctx context.Context, uc Audience, chatID string, ms
 		h.log.Error().Err(err).Str("chat_id", chatID).Msg("chatws: activity not sent")
 		return
 	}
+	h.notifyActivity(members, chatID, msg)
+}
+
+// AnnounceMessage sends out a message that didn't come from a client.
+func (h *Hub) AnnounceMessage(chatID string, memberIDs []string, msg *dtos.MessagePayload) {
+	_ = h.PublishEvent(chatID, EventMessage, msg) // logs its error
+	h.notifyActivity(memberIDs, chatID, msg)
+}
+
+func (h *Hub) notifyActivity(members []string, chatID string, msg *dtos.MessagePayload) {
 	var payload *dtos.ChatActivityPayload
 	if msg != nil {
 		body := mentions.Plain(msg.Body, mentions.Names(msg.Mentions))
@@ -71,6 +81,7 @@ func (h *Hub) NotifyActivity(ctx context.Context, uc Audience, chatID string, ms
 				Body:        &body,
 				Attachments: dtos.SummarizeAttachments(msg.Attachments),
 				Roll:        msg.Roll.Summary(),
+				Event:       msg.Event,
 			},
 			LastMessageAt: msg.CreatedAt,
 		}

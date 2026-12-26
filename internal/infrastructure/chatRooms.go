@@ -72,8 +72,38 @@ func (r *chatRepository) ListChatUsers(ctx context.Context, chatIDs []string) ([
 		UNION
 		SELECT dm_user_high FROM chats WHERE id = ANY($1) AND kind = 'direct'
 		UNION
-		SELECT sender_id FROM messages WHERE chat_id = ANY($1) AND deleted_at IS NULL
+		SELECT sender_id FROM messages WHERE chat_id = ANY($1) AND deleted_at IS NULL AND sender_id IS NOT NULL
 	`, chatIDs)
+}
+
+// GroupDeparture tells who has been removed from a group.
+type GroupDeparture struct {
+	ChatID  string
+	UserIDs []string
+}
+
+// removeMembers runs a query deleting from chat_members cm and passes on the
+// groups left without an owner.
+func (r *chatRepository) removeMembers(ctx context.Context, op, query string, args ...any) ([]GroupDeparture, error) {
+	rows, err := execFromCtx(ctx, r.db).Query(ctx, `
+		WITH gone AS (`+query+` RETURNING cm.chat_id, cm.user_id)
+		SELECT gone.chat_id::text, array_agg(gone.user_id::text ORDER BY gone.user_id)
+		FROM gone
+		JOIN chats c ON c.id = gone.chat_id AND c.kind = 'group'
+		GROUP BY gone.chat_id
+	`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", op, err)
+	}
+	left, err := pgx.CollectRows(rows, pgx.RowToStructByPos[GroupDeparture])
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", op, err)
+	}
+	groups := make([]string, len(left))
+	for i, d := range left {
+		groups[i] = d.ChatID
+	}
+	return left, r.ensureGroupOwners(ctx, groups)
 }
 
 func (r *chatRepository) queryIDs(ctx context.Context, op, query string, args ...any) ([]string, error) {
@@ -228,8 +258,9 @@ func (r *chatRepository) MoveSessionChats(ctx context.Context, sessionID, campai
 }
 
 // RestoreSessionChats undoes MoveSessionChats for a session that is no longer
-// tied. Members who don't take part in the session itself stay behind.
-func (r *chatRepository) RestoreSessionChats(ctx context.Context, sessionID string) error {
+// tied. Members who don't take part in the session itself stay behind: those of
+// groups are returned.
+func (r *chatRepository) RestoreSessionChats(ctx context.Context, sessionID string) ([]GroupDeparture, error) {
 	db := execFromCtx(ctx, r.db)
 
 	if _, err := db.Exec(ctx, `
@@ -237,13 +268,13 @@ func (r *chatRepository) RestoreSessionChats(ctx context.Context, sessionID stri
 		USING chats c
 		WHERE c.id = cca.chat_id AND c.session_id = $1
 	`, sessionID); err != nil {
-		return fmt.Errorf("detach session chats: %w", err)
+		return nil, fmt.Errorf("detach session chats: %w", err)
 	}
 	if _, err := db.Exec(ctx, "UPDATE chats SET archived_at = NULL WHERE session_id = $1", sessionID); err != nil {
-		return fmt.Errorf("unarchive session chats: %w", err)
+		return nil, fmt.Errorf("unarchive session chats: %w", err)
 	}
 
-	left, err := r.queryIDs(ctx, "remove outsiders from session chats", `
+	return r.removeMembers(ctx, "remove outsiders from session chats", `
 		DELETE FROM chat_members cm
 		USING chats c, sessions s
 		WHERE s.id = $1 AND c.session_id = s.id AND cm.chat_id = c.id
@@ -252,12 +283,7 @@ func (r *chatRepository) RestoreSessionChats(ctx context.Context, sessionID stri
 			SELECT 1 FROM session_players sp
 			WHERE sp.session_id = s.id AND sp.player_id = cm.user_id AND sp.status = 'active'
 		  )
-		RETURNING cm.chat_id
 	`, sessionID)
-	if err != nil {
-		return err
-	}
-	return r.ensureGroupOwners(ctx, left)
 }
 
 // KeepCarriedChats gives the campaign the chats the session brought into it, so
@@ -320,26 +346,27 @@ func (r *chatRepository) SyncChatMembers(ctx context.Context, sessionID string) 
 // campaign, keeping those active in another session of that campaign. The chats
 // the session itself brought are left alone. A session outside any campaign is a
 // no-op. Must run in a transaction, before the session is untied or deleted.
-func (r *chatRepository) RemoveFromCampaignChats(ctx context.Context, sessionID string) error {
+func (r *chatRepository) RemoveFromCampaignChats(ctx context.Context, sessionID string) ([]GroupDeparture, error) {
 	return r.removeFromChats(ctx, sessionID, nil)
 }
 
 // RemovePlayerFromChats drops one player from every chat of the session's room,
 // unless they are active in another session of its campaign. Call it in a
-// transaction when a player leaves the session or is kicked.
-func (r *chatRepository) RemovePlayerFromChats(ctx context.Context, sessionID, playerID string) error {
+// transaction when a player leaves the session or is kicked. The groups they
+// were in are returned.
+func (r *chatRepository) RemovePlayerFromChats(ctx context.Context, sessionID, playerID string) ([]GroupDeparture, error) {
 	return r.removeFromChats(ctx, sessionID, &playerID)
 }
 
-func (r *chatRepository) removeFromChats(ctx context.Context, sessionID string, playerID *string) error {
+func (r *chatRepository) removeFromChats(ctx context.Context, sessionID string, playerID *string) ([]GroupDeparture, error) {
 	// Join locks this row too, so nobody can take a seat until we commit.
 	if err := r.lockSession(ctx, sessionID, "FOR UPDATE"); err != nil {
-		return err
+		return nil, err
 	}
 
 	// Anyone promoted in a general chat stays there; groups and direct chats are
 	// for participants only.
-	left, err := r.queryIDs(ctx, "remove from chats", `
+	return r.removeMembers(ctx, "remove from chats", `
 		DELETE FROM chat_members cm
 		USING session_players sp
 		LEFT JOIN campaign_sessions cs ON cs.session_id = sp.session_id, chats c
@@ -364,12 +391,7 @@ func (r *chatRepository) removeFromChats(ctx context.Context, sessionID string, 
 			  AND osp.player_id = sp.player_id
 			  AND osp.status = 'active'
 		  )
-		RETURNING cm.chat_id
 	`, sessionID, playerID)
-	if err != nil {
-		return err
-	}
-	return r.ensureGroupOwners(ctx, left)
 }
 
 // ensureGroupOwners passes a group whose owner is gone to its highest-ranking,
