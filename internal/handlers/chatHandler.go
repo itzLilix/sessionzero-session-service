@@ -71,6 +71,7 @@ type SendMessageRequest struct {
 	Body          string   `json:"body"`
 	ReplyToID     *string  `json:"replyToId,omitempty"`
 	AttachmentIDs []string `json:"attachmentIds,omitempty"`
+	Formula       string   `json:"formula,omitempty"` // makes the message a dice roll, e.g. 2d20kh1+3
 	ClientNonce   string   `json:"clientNonce,omitempty"` // UUID; the same one when sending again
 }
 
@@ -154,6 +155,7 @@ func (h *chatHandler) sendMessage(c fiber.Ctx) error {
 		Body:          req.Body,
 		ReplyToID:     req.ReplyToID,
 		AttachmentIDs: req.AttachmentIDs,
+		Formula:       req.Formula,
 		ClientNonce:   req.ClientNonce,
 	}, entities.BuildViewerFromCtx(c))
 	if err != nil {

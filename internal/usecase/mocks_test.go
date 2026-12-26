@@ -4834,7 +4834,7 @@ func (_c *MockChatRepository_GetMessageByID_Call) RunAndReturn(run func(ctx cont
 }
 
 // GetMessageOwner provides a mock function for the type MockChatRepository
-func (_mock *MockChatRepository) GetMessageOwner(ctx context.Context, chatID string, messageID string) (string, error) {
+func (_mock *MockChatRepository) GetMessageOwner(ctx context.Context, chatID string, messageID string) (string, bool, error) {
 	ret := _mock.Called(ctx, chatID, messageID)
 
 	if len(ret) == 0 {
@@ -4842,8 +4842,9 @@ func (_mock *MockChatRepository) GetMessageOwner(ctx context.Context, chatID str
 	}
 
 	var r0 string
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string, string) (string, error)); ok {
+	var r1 bool
+	var r2 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, string) (string, bool, error)); ok {
 		return returnFunc(ctx, chatID, messageID)
 	}
 	if returnFunc, ok := ret.Get(0).(func(context.Context, string, string) string); ok {
@@ -4851,12 +4852,17 @@ func (_mock *MockChatRepository) GetMessageOwner(ctx context.Context, chatID str
 	} else {
 		r0 = ret.Get(0).(string)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, string, string) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string, string) bool); ok {
 		r1 = returnFunc(ctx, chatID, messageID)
 	} else {
-		r1 = ret.Error(1)
+		r1 = ret.Get(1).(bool)
 	}
-	return r0, r1
+	if returnFunc, ok := ret.Get(2).(func(context.Context, string, string) error); ok {
+		r2 = returnFunc(ctx, chatID, messageID)
+	} else {
+		r2 = ret.Error(2)
+	}
+	return r0, r1, r2
 }
 
 // MockChatRepository_GetMessageOwner_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetMessageOwner'
@@ -4895,12 +4901,12 @@ func (_c *MockChatRepository_GetMessageOwner_Call) Run(run func(ctx context.Cont
 	return _c
 }
 
-func (_c *MockChatRepository_GetMessageOwner_Call) Return(s string, err error) *MockChatRepository_GetMessageOwner_Call {
-	_c.Call.Return(s, err)
+func (_c *MockChatRepository_GetMessageOwner_Call) Return(senderID string, isRoll bool, err error) *MockChatRepository_GetMessageOwner_Call {
+	_c.Call.Return(senderID, isRoll, err)
 	return _c
 }
 
-func (_c *MockChatRepository_GetMessageOwner_Call) RunAndReturn(run func(ctx context.Context, chatID string, messageID string) (string, error)) *MockChatRepository_GetMessageOwner_Call {
+func (_c *MockChatRepository_GetMessageOwner_Call) RunAndReturn(run func(ctx context.Context, chatID string, messageID string) (string, bool, error)) *MockChatRepository_GetMessageOwner_Call {
 	_c.Call.Return(run)
 	return _c
 }

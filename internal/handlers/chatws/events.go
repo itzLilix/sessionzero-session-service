@@ -9,8 +9,9 @@ type IncomingMessage struct {
 	Type Event `json:"type"` // "message" | "edit" | "pin" | "unpin" | "read"
 
 	// type == "message" | "edit" (edit reuses Body;
-	// ReplyToID/AttachmentIDs/ClientNonce are set only when Type == "message")
+	// Formula/ReplyToID/AttachmentIDs/ClientNonce are set only when Type == "message")
 	Body             string   `json:"body,omitempty"`
+	Formula          string   `json:"formula,omitempty"` // makes the message a dice roll
 	ReplyToID        string   `json:"replyToId,omitempty"`
 	AttachmentIDs    []string `json:"attachmentIds,omitempty"`
 	ClientNonce      string   `json:"clientNonce,omitempty"` // UUID; echoed back so the client can reconcile its optimistic render, and the same one when sending again

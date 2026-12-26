@@ -122,7 +122,7 @@ func (c *Client) readPump() {
 }
 
 func (c *Client) handleMessage(in IncomingMessage) {
-	if in.Body == "" && len(in.AttachmentIDs) == 0 {
+	if in.Body == "" && len(in.AttachmentIDs) == 0 && in.Formula == "" {
 		return // no bare-empty messages
 	}
 
@@ -136,6 +136,7 @@ func (c *Client) handleMessage(in IncomingMessage) {
 		Body:             in.Body,
 		ReplyToID:        replyToID,
 		AttachmentIDs:    in.AttachmentIDs,
+		Formula:          in.Formula,
 		ClientNonce:      in.ClientNonce,
 	}, c.viewer)
 	if err != nil {

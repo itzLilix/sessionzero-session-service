@@ -132,7 +132,7 @@ type ChatRepository interface {
 	RemoveFromCampaignChats(ctx context.Context, sessionID string) error
 	RemovePlayerFromChats(ctx context.Context, sessionID, playerID string) error
 	GetPermissions(ctx context.Context, chatID, userID string) (*dtos.ChatPermissions, error)
-	GetMessageOwner(ctx context.Context, chatID, messageID string) (string, error)
+	GetMessageOwner(ctx context.Context, chatID, messageID string) (senderID string, isRoll bool, err error)
 	EditMessage(ctx context.Context, in *infrastructure.EditMessageParams) (*dtos.MessagePayload, error)
 	ListPinned(ctx context.Context, chatID string) ([]dtos.PinPayload, error)
 	SetPinned(ctx context.Context, chatID, messageID string, pinned bool, actorID string) (*dtos.PinPayload, error)

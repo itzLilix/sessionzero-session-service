@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/itzLilix/sessionzero-session-service/internal/dice"
 	"github.com/itzLilix/sessionzero-session-service/internal/entities"
 	"github.com/itzLilix/sessionzero-session-service/internal/infrastructure"
 	"github.com/itzLilix/sessionzero-session-service/internal/mentions"
@@ -38,6 +39,9 @@ type SendMessageInput struct {
 	Body          string  
 	ReplyToID     *string 
 	AttachmentIDs []string // uploaded with UploadFile
+	// Formula, if not empty, makes the message a dice roll with Body as its
+	// caption. A roll has no attachments.
+	Formula string
 	// ClientNonce, if not empty, is a UUID the sender made up for the message.
 	// Sending again with the same one returns the message already saved.
 	ClientNonce string
@@ -246,8 +250,18 @@ func (uc *chatUsecase) SendMessage(ctx context.Context, in SendMessageInput, v *
 	if !v.IsAuthenticated() {
 		return nil, ErrUnauthorized
 	}
-	if strings.TrimSpace(in.Body) == "" && len(in.AttachmentIDs) == 0 {
+	if strings.TrimSpace(in.Body) == "" && len(in.AttachmentIDs) == 0 && in.Formula == "" {
 		return nil, ErrInvalidData
+	}
+	var formula dice.Formula
+	if in.Formula != "" {
+		if len(in.AttachmentIDs) > 0 {
+			return nil, ErrInvalidData
+		}
+		var err error
+		if formula, err = dice.Parse(in.Formula); err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrInvalidData, err)
+		}
 	}
 	if len(in.AttachmentIDs) > maxAttachments {
 		return nil, invalidField("file", validation.TooMany, validation.Params{"max": maxAttachments})
@@ -299,6 +313,10 @@ func (uc *chatUsecase) SendMessage(ctx context.Context, in SendMessageInput, v *
 	if in.ReplyToID != nil {
 		newMsg.ReplyTo = reply
 	}
+	if formula != nil {
+		// If the message was already saved, this is dropped for the first roll.
+		newMsg.Roll = formula.Roll()
+	}
 
 	payload, err := uc.chatRepo.SaveMessage(ctx, &newMsg)
 	if err != nil {
@@ -330,11 +348,11 @@ func (uc *chatUsecase) EditMessage(ctx context.Context, in EditMessageInput, v *
 		return nil, err
 	}
 
-	senderID, err := uc.chatRepo.GetMessageOwner(ctx, in.ChatID, in.MessageID)
+	senderID, isRoll, err := uc.chatRepo.GetMessageOwner(ctx, in.ChatID, in.MessageID)
 	if err != nil {
 		return nil, mapRepoErr("get message owner", err)
 	}
-	if senderID != v.UserID {
+	if senderID != v.UserID || isRoll {
 		return nil, ErrForbidden
 	}
 	if strings.TrimSpace(in.Body) == "" {
@@ -417,12 +435,14 @@ func (uc *chatUsecase) DeleteMessage(ctx context.Context, chatID, messageID stri
 		return err
 	}
 
-	senderID, err := uc.chatRepo.GetMessageOwner(ctx, chatID, messageID)
+	senderID, isRoll, err := uc.chatRepo.GetMessageOwner(ctx, chatID, messageID)
 	if err != nil {
 		return mapRepoErr("get message owner", err)
 	}
 
-	if senderID != v.UserID {
+	// One's own roll could be deleted for its result, so that takes the
+	// permission too.
+	if senderID != v.UserID || isRoll {
 		perms, err := uc.chatRepo.GetPermissions(ctx, chatID, v.UserID)
 		if err != nil {
 			return mapRepoErr("get permissions", err)

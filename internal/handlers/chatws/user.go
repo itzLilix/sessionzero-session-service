@@ -70,6 +70,7 @@ func (h *Hub) NotifyActivity(ctx context.Context, uc Audience, chatID string, ms
 				SenderID:    msg.SenderID,
 				Body:        &body,
 				Attachments: dtos.SummarizeAttachments(msg.Attachments),
+				Roll:        msg.Roll.Summary(),
 			},
 			LastMessageAt: msg.CreatedAt,
 		}
