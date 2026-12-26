@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/itzLilix/sessionzero-session-service/internal/dice"
@@ -62,6 +63,7 @@ type ListMessagesInput struct {
 const (
 	defaultMessagesLimit = 50
 	maxMessagesLimit     = 100
+	maxMessageLength     = 1000 // in characters, as typed
 )
 
 // CanAccessChat reports whether the viewer may read the chat and receive its
@@ -248,12 +250,24 @@ func hideOthersNonces(v *entities.Viewer, messages ...*dtos.MessagePayload) {
 	}
 }
 
+// checkMessageLength is applied before mentions are encoded, which makes the
+// stored body longer than what was typed.
+func checkMessageLength(body string) error {
+	if utf8.RuneCountInString(body) > maxMessageLength {
+		return invalidField("body", validation.TooLong, validation.Params{"max": maxMessageLength})
+	}
+	return nil
+}
+
 func (uc *chatUsecase) SendMessage(ctx context.Context, in SendMessageInput, v *entities.Viewer) (*dtos.MessagePayload, error) {
 	if !v.IsAuthenticated() {
 		return nil, ErrUnauthorized
 	}
 	if strings.TrimSpace(in.Body) == "" && len(in.AttachmentIDs) == 0 && in.Formula == "" {
 		return nil, ErrInvalidData
+	}
+	if err := checkMessageLength(in.Body); err != nil {
+		return nil, err
 	}
 	var formula dice.Formula
 	if in.Formula != "" {
@@ -345,6 +359,9 @@ func (uc *chatUsecase) GetPermissions(ctx context.Context, chatID string, v *ent
 func (uc *chatUsecase) EditMessage(ctx context.Context, in EditMessageInput, v *entities.Viewer) (*dtos.MessagePayload, error) {
 	if !v.IsAuthenticated() {
 		return nil, ErrUnauthorized
+	}
+	if err := checkMessageLength(in.Body); err != nil {
+		return nil, err
 	}
 	if err := uc.requireWritable(ctx, in.ChatID, v.UserID); err != nil {
 		return nil, err

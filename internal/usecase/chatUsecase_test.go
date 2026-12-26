@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/itzLilix/sessionzero-session-service/internal/entities"
@@ -78,4 +79,22 @@ func TestChatWrites_ForbiddenWithoutWriteAccess(t *testing.T) {
 	_, err = uc.SetPinned(ctx, testChatID, "m1", true, v)
 	assert.ErrorIs(t, err, ErrForbidden)
 	assert.ErrorIs(t, uc.DeleteMessage(ctx, testChatID, "m1", v), ErrForbidden)
+}
+
+// The strict mock fails the test if the repository is reached.
+func TestChatMessages_TooLong(t *testing.T) {
+	ctx := context.Background()
+	v := &entities.Viewer{UserID: "u1"}
+	uc, repo := newChatUC(t)
+	long := strings.Repeat("я", maxMessageLength+1)
+
+	_, err := uc.SendMessage(ctx, SendMessageInput{ChatID: testChatID, Body: long}, v)
+	assert.ErrorIs(t, err, ErrInvalidData)
+	_, err = uc.EditMessage(ctx, EditMessageInput{ChatID: testChatID, MessageID: "m1", Body: long}, v)
+	assert.ErrorIs(t, err, ErrInvalidData)
+
+	// Characters are counted, not bytes.
+	repo.EXPECT().CanWrite(ctx, testChatID, "u1").Return(false, nil)
+	_, err = uc.SendMessage(ctx, SendMessageInput{ChatID: testChatID, Body: long[len("я"):]}, v)
+	assert.ErrorIs(t, err, ErrForbidden)
 }
