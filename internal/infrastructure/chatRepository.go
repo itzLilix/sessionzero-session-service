@@ -32,6 +32,7 @@ type SaveMessageParams struct {
 	AttachmentIDs []string
 	MentionedUserIDs []string
 	ReplyTo *dtos.ReplySnippet
+	ClientNonce *string // UUID
 }
 
 type ListMessagesParams struct {
@@ -411,6 +412,8 @@ func (r *chatRepository) GetReplySnippet(ctx context.Context, chatID, messageID 
 	return snippet, nil
 }
 
+// SaveMessage saves the message, unless the sender already has one with this
+// nonce in the chat: then it returns that one, marked as repeated.
 func (r *chatRepository) SaveMessage(ctx context.Context, in *SaveMessageParams) (*dtos.MessagePayload, error) {
 	id, err := uuid.NewV7()
 	if err != nil {
@@ -430,16 +433,24 @@ func (r *chatRepository) SaveMessage(ctx context.Context, in *SaveMessageParams)
 
 	insertMsg, args, err := r.psql.
 		Insert("messages").
-		Columns("id", "chat_id", "sender_id", "body", "reply_to_id").
-		Values(id.String(), in.ChatID, in.SenderID, in.Body, replyToID).
-		Suffix("RETURNING created_at").
+		Columns("id", "chat_id", "sender_id", "body", "reply_to_id", "client_nonce").
+		Values(id.String(), in.ChatID, in.SenderID, in.Body, replyToID, in.ClientNonce).
+		Suffix(`ON CONFLICT (chat_id, sender_id, client_nonce)
+			WHERE client_nonce IS NOT NULL AND deleted_at IS NULL
+			DO NOTHING
+			RETURNING created_at`).
 		ToSql()
 	if err != nil {
 		return nil, fmt.Errorf("build insert message query: %w", err)
 	}
 
 	var createdAt time.Time
-	if err := tx.QueryRow(ctx, insertMsg, args...).Scan(&createdAt); err != nil {
+	err = tx.QueryRow(ctx, insertMsg, args...).Scan(&createdAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		tx.Rollback(ctx) // frees the connection for the lookup
+		return r.getRepeatedMessage(ctx, in)
+	}
+	if err != nil {
 		return nil, fmt.Errorf("insert message: %w", err)
 	}
 
@@ -478,20 +489,45 @@ func (r *chatRepository) SaveMessage(ctx context.Context, in *SaveMessageParams)
 		return nil, fmt.Errorf("commit tx: %w", err)
 	}
 
-	return &dtos.MessagePayload{
+	payload := &dtos.MessagePayload{
 		ID:               id.String(),
 		SenderID:         in.SenderID,
 		Body:          in.Body,
 		ReplyTo:          in.ReplyTo,
 		Attachments:      attachments,
 		CreatedAt:        createdAt,
-	}, nil
+	}
+	if in.ClientNonce != nil {
+		payload.ClientNonce = *in.ClientNonce
+	}
+	return payload, nil
+}
+
+func (r *chatRepository) getRepeatedMessage(ctx context.Context, in *SaveMessageParams) (*dtos.MessagePayload, error) {
+	var id string
+	err := r.db.QueryRow(ctx, `
+		SELECT id FROM messages
+		WHERE chat_id = $1 AND sender_id = $2 AND client_nonce = $3 AND deleted_at IS NULL
+	`, in.ChatID, in.SenderID, in.ClientNonce).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound // deleted just now
+	}
+	if err != nil {
+		return nil, fmt.Errorf("find repeated message: %w", err)
+	}
+
+	payload, err := r.GetMessageByID(ctx, in.ChatID, id)
+	if err != nil {
+		return nil, err
+	}
+	payload.Repeated = true
+	return payload, nil
 }
 
 func (r *chatRepository) ListMessages(ctx context.Context, p *ListMessagesParams) ([]dtos.MessagePayload, error) {
 	qb := r.psql.
 		Select(
-			"m.id", "m.sender_id", "m.body", "m.created_at", "m.edited_at",
+			"m.id", "m.sender_id", "m.body", "m.created_at", "m.edited_at", "COALESCE(m.client_nonce::text, '')",
 			"r.id", "r.sender_id", "r.deleted_at",
 			"CASE WHEN r.deleted_at IS NULL THEN LEFT(r.body, 200) END",
 			attachmentSummary("r.id"),
@@ -520,6 +556,7 @@ func (r *chatRepository) ListMessages(ctx context.Context, p *ListMessagesParams
 
 	type scanned struct {
 		id, senderID, body   string
+		clientNonce          string
 		createdAt            time.Time
 		editedAt             *time.Time
 		replyID, replySender *string
@@ -531,7 +568,7 @@ func (r *chatRepository) ListMessages(ctx context.Context, p *ListMessagesParams
 	var scannedRows []scanned
 	for rows.Next() {
 		var s scanned
-		if err := rows.Scan(&s.id, &s.senderID, &s.body, &s.createdAt, &s.editedAt,
+		if err := rows.Scan(&s.id, &s.senderID, &s.body, &s.createdAt, &s.editedAt, &s.clientNonce,
 			&s.replyID, &s.replySender, &s.replyDeletedAt, &s.replyPreview, &s.replyAttachments); err != nil {
 			return nil, fmt.Errorf("scan message row: %w", err)
 		}
@@ -563,6 +600,7 @@ func (r *chatRepository) ListMessages(ctx context.Context, p *ListMessagesParams
 			Attachments:      attByMsg[s.id],
 			CreatedAt:        s.createdAt,
 			EditedAt:         s.editedAt,
+			ClientNonce:      s.clientNonce,
 		}
 		if s.replyID != nil {
 			payload.ReplyTo = &dtos.ReplySnippet{
@@ -583,7 +621,7 @@ func (r *chatRepository) ListMessages(ctx context.Context, p *ListMessagesParams
 func (r *chatRepository) GetMessageByID(ctx context.Context, chatID, messageID string) (*dtos.MessagePayload, error) {
 	qb := r.psql.
 		Select(
-			"m.id", "m.sender_id", "m.body", "m.created_at", "m.edited_at",
+			"m.id", "m.sender_id", "m.body", "m.created_at", "m.edited_at", "COALESCE(m.client_nonce::text, '')",
 			"r.id", "r.sender_id", "r.deleted_at",
 			"CASE WHEN r.deleted_at IS NULL THEN LEFT(r.body, 200) END",
 			attachmentSummary("r.id"),
@@ -603,6 +641,7 @@ func (r *chatRepository) GetMessageByID(ctx context.Context, chatID, messageID s
 
 	var s struct {
 		id, senderID, body   string
+		clientNonce          string
 		createdAt            time.Time
 		editedAt             *time.Time
 		replyID, replySender *string
@@ -617,6 +656,7 @@ func (r *chatRepository) GetMessageByID(ctx context.Context, chatID, messageID s
 		&s.body,
 		&s.createdAt,
 		&s.editedAt,
+		&s.clientNonce,
 		&s.replyID,
 		&s.replySender,
 		&s.replyDeletedAt,
@@ -643,6 +683,7 @@ func (r *chatRepository) GetMessageByID(ctx context.Context, chatID, messageID s
 		Attachments:      attByMsg[s.id],
 		CreatedAt:        s.createdAt,
 		EditedAt:         s.editedAt,
+		ClientNonce:      s.clientNonce,
 	}
 
 	if s.replyID != nil {

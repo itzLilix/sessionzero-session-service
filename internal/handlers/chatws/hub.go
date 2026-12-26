@@ -30,6 +30,7 @@ type Hub struct {
 type RoomMessage struct {
 	ChatID  string
 	Payload []byte // pre-marshaled JSON
+	only    *Client // if set, nobody else in the room gets it
 }
 
 func NewHub(log zerolog.Logger) *Hub {
@@ -72,6 +73,9 @@ func (h *Hub) Run() {
 
 		case m := <-h.broadcast:
 			for c := range h.rooms[m.ChatID] {
+				if m.only != nil && c != m.only {
+					continue
+				}
 				select {
 				case c.send <- m.Payload:
 				default:
@@ -128,6 +132,17 @@ func (h *Hub) DropRevoked(ctx context.Context) {
 // without reaching into the channel directly.
 func (h *Hub) Publish(chatID string, payload []byte) {
 	h.broadcast <- &RoomMessage{ChatID: chatID, Payload: payload}
+}
+
+// publishTo sends an event to one client. Going through the hub, unlike
+// Client.sendDirect, it is safe at any time: the hub is what closes send.
+func (h *Hub) publishTo(c *Client, eventType Event, payload any) error {
+	full, err := MarshalEvent(c.ChatID, eventType, payload)
+	if err != nil {
+		return err
+	}
+	h.broadcast <- &RoomMessage{ChatID: c.ChatID, Payload: full, only: c}
+	return nil
 }
 
 // PublishEvent is the one-call version of Publish for REST handlers: it

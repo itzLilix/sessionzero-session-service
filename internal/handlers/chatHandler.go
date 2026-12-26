@@ -71,6 +71,7 @@ type SendMessageRequest struct {
 	Body          string   `json:"body"`
 	ReplyToID     *string  `json:"replyToId,omitempty"`
 	AttachmentIDs []string `json:"attachmentIds,omitempty"`
+	ClientNonce   string   `json:"clientNonce,omitempty"` // UUID; the same one when sending again
 }
 
 type EditMessageRequest struct {
@@ -153,12 +154,17 @@ func (h *chatHandler) sendMessage(c fiber.Ctx) error {
 		Body:          req.Body,
 		ReplyToID:     req.ReplyToID,
 		AttachmentIDs: req.AttachmentIDs,
+		ClientNonce:   req.ClientNonce,
 	}, entities.BuildViewerFromCtx(c))
 	if err != nil {
 		h.log.Error().Err(err).Str("chat_id", chatID).Msg("send message failed")
 		return handleErr(c, err)
 	}
  
+	if payload.Repeated {
+		return c.Status(fiber.StatusOK).JSON(payload)
+	}
+
 	// Best-effort: the message is already durably saved, so a publish
 	// failure shouldn't fail the request — connected clients just miss
 	// the live push and catch up on their next fetch or reconnect.

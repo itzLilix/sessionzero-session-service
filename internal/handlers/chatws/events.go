@@ -13,7 +13,7 @@ type IncomingMessage struct {
 	Body             string   `json:"body,omitempty"`
 	ReplyToID        string   `json:"replyToId,omitempty"`
 	AttachmentIDs    []string `json:"attachmentIds,omitempty"`
-	ClientNonce      string   `json:"clientNonce,omitempty"` // echoed back so the client can reconcile its optimistic render
+	ClientNonce      string   `json:"clientNonce,omitempty"` // UUID; echoed back so the client can reconcile its optimistic render, and the same one when sending again
 
 	// type == "edit" | "pin" | "unpin" | "read" — for "read", this is the
 	// last message being marked read, not a target to mutate

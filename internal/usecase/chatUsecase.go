@@ -38,6 +38,9 @@ type SendMessageInput struct {
 	Body          string  
 	ReplyToID     *string 
 	AttachmentIDs []string // uploaded with UploadFile
+	// ClientNonce, if not empty, is a UUID the sender made up for the message.
+	// Sending again with the same one returns the message already saved.
+	ClientNonce string
 }
 
 type EditMessageInput struct {
@@ -199,6 +202,7 @@ func (uc *chatUsecase) ListMessages(ctx context.Context, in *ListMessagesInput, 
 	}
 
 	uc.nameMentions(ctx, pointers(rows)...)
+	hideOthersNonces(v, pointers(rows)...)
 
 	page := &dtos.MessagePage{Messages: rows, HasMore: hasMore}
 	if hasMore && len(rows) > 0 {
@@ -226,7 +230,16 @@ func (uc *chatUsecase) GetMessageById(ctx context.Context, chatID, messageId str
 		return nil, mapRepoErr("get message", err)
 	}
 	uc.nameMentions(ctx, payload)
+	hideOthersNonces(v, payload)
 	return payload, nil
+}
+
+func hideOthersNonces(v *entities.Viewer, messages ...*dtos.MessagePayload) {
+	for _, m := range messages {
+		if m.SenderID != v.UserID {
+			m.ClientNonce = ""
+		}
+	}
 }
 
 func (uc *chatUsecase) SendMessage(ctx context.Context, in SendMessageInput, v *entities.Viewer) (*dtos.MessagePayload, error) {
@@ -238,6 +251,15 @@ func (uc *chatUsecase) SendMessage(ctx context.Context, in SendMessageInput, v *
 	}
 	if len(in.AttachmentIDs) > maxAttachments {
 		return nil, invalidField("file", validation.TooMany, validation.Params{"max": maxAttachments})
+	}
+	var nonce *string
+	if in.ClientNonce != "" {
+		parsed, err := uuid.Parse(in.ClientNonce)
+		if err != nil {
+			return nil, ErrInvalidData
+		}
+		s := parsed.String()
+		nonce = &s
 	}
 
 	if err := uc.requireWritable(ctx, in.ChatID, v.UserID); err != nil {
@@ -272,6 +294,7 @@ func (uc *chatUsecase) SendMessage(ctx context.Context, in SendMessageInput, v *
 		Body:             body,
 		AttachmentIDs:    in.AttachmentIDs,
 		MentionedUserIDs: mentions.UserIDs(body),
+		ClientNonce:      nonce,
 	}
 	if in.ReplyToID != nil {
 		newMsg.ReplyTo = reply

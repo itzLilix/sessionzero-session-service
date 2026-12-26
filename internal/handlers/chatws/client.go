@@ -136,6 +136,7 @@ func (c *Client) handleMessage(in IncomingMessage) {
 		Body:             in.Body,
 		ReplyToID:        replyToID,
 		AttachmentIDs:    in.AttachmentIDs,
+		ClientNonce:      in.ClientNonce,
 	}, c.viewer)
 	if err != nil {
 		// Rejected (bad reply target, attachment not yours, etc). Consider
@@ -145,7 +146,13 @@ func (c *Client) handleMessage(in IncomingMessage) {
 		c.hub.log.Warn().Err(err).Str("user_id", c.viewer.UserID).Str("chat_id", c.ChatID).Msg("chatws: reject message")
 		return
 	}
-	payload.ClientNonce = in.ClientNonce
+	if payload.Repeated {
+		// The others have it already; the sender missed the confirmation.
+		if err := c.hub.publishTo(c, EventMessage, payload); err != nil {
+			c.hub.log.Error().Err(err).Msg("chatws: marshal event error")
+		}
+		return
+	}
 
 	c.broadcastEvent(EventMessage, payload)
 	c.hub.NotifyActivity(c.ctx, c.uc, c.ChatID, payload)
